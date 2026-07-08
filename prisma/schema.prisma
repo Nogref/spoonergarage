@@ -183,6 +183,22 @@ model FuelLog {
   @@index([vehicleId, date])
 }
 
+// A planned/active RV trip. Rich itinerary data is stored as a JSON document
+// (stops, schedule, budget, packing, reference, plus interactive expenses/checks/camp log).
+model Trip {
+  id           String   @id @default(cuid())
+  name         String
+  subtitle     String?
+  status       String   @default("planning") // planning | active | completed
+  startText    String?  // human start, e.g. "~Aug 18, 2026"
+  durationText String?
+  vehicleIds   String?  // JSON array of linked Vehicle ids
+  data         String   @default("{}") // JSON trip document
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
 // Tracks what reminders were sent, to de-duplicate / audit
 model Reminder {
   id            String   @id @default(cuid())

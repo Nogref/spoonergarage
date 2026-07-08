@@ -1,0 +1,452 @@
+'use client';
+
+import { useState } from 'react';
+import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
+import {
+  Map as MapIcon, CalendarDays, DollarSign, Receipt, CheckSquare, Tent, BookOpen,
+  Gauge, Plus, Trash2, Pencil, RotateCcw, ChevronDown, Truck, Star, ExternalLink,
+} from 'lucide-react';
+import { Modal, useModal } from '@/components/modal';
+import { STATE_META } from '@/components/ui';
+import { money, EXPENSE_CATS, EXPENSE_CAT_ESTIMATES, STOP_META, type TripData } from '@/lib/trip-types';
+import type { VehicleReadiness } from '@/lib/trips';
+import * as A from '@/app/trips/actions';
+
+const TripMap = dynamic(() => import('./TripMap'), { ssr: false, loading: () => <div className="h-[70vh] rounded-2xl bg-ink-850" /> });
+
+type Meta = { id: string; name: string; subtitle: string | null; status: string; startText: string | null; durationText: string | null };
+type Vehicle = { id: string; name: string };
+
+const TABS = [
+  { k: 'overview', label: 'Overview', Icon: Truck },
+  { k: 'map', label: 'Map', Icon: MapIcon },
+  { k: 'schedule', label: 'Schedule', Icon: CalendarDays },
+  { k: 'budget', label: 'Budget', Icon: DollarSign },
+  { k: 'expenses', label: 'Expenses', Icon: Receipt },
+  { k: 'packing', label: 'Packing', Icon: CheckSquare },
+  { k: 'camps', label: 'Camps', Icon: Tent },
+  { k: 'reference', label: 'Reference', Icon: BookOpen },
+];
+
+export function TripView({
+  meta, data, readiness, vehicles, vehicleIds, editable, deleteAction,
+}: {
+  meta: Meta; data: TripData; readiness: VehicleReadiness[]; vehicles: Vehicle[]; vehicleIds: string[]; editable: boolean; deleteAction: () => void;
+}) {
+  const [tab, setTab] = useState('overview');
+  const tripId = meta.id;
+
+  return (
+    <div>
+      <nav className="mb-5 flex gap-1 overflow-x-auto rounded-xl border border-white/5 bg-ink-850 p-1">
+        {TABS.map(({ k, label, Icon }) => (
+          <button
+            key={k}
+            onClick={() => setTab(k)}
+            className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition ${tab === k ? 'bg-amber text-ink-950' : 'text-slate-400 hover:text-slate-200'}`}
+          >
+            <Icon className="h-4 w-4" /> {label}
+          </button>
+        ))}
+      </nav>
+
+      {tab === 'overview' && <Overview meta={meta} data={data} readiness={readiness} vehicles={vehicles} vehicleIds={vehicleIds} editable={editable} deleteAction={deleteAction} />}
+      {tab === 'map' && <TripMap data={data} />}
+      {tab === 'schedule' && <Schedule tripId={tripId} data={data} editable={editable} />}
+      {tab === 'budget' && <Budget tripId={tripId} data={data} editable={editable} />}
+      {tab === 'expenses' && <Expenses tripId={tripId} data={data} editable={editable} />}
+      {tab === 'packing' && <Packing tripId={tripId} data={data} editable={editable} />}
+      {tab === 'camps' && <Camps tripId={tripId} data={data} editable={editable} />}
+      {tab === 'reference' && <Reference data={data} />}
+    </div>
+  );
+}
+
+/* ---------------- Overview ---------------- */
+function Overview({ meta, data, readiness, vehicles, vehicleIds, editable, deleteAction }: { meta: Meta; data: TripData; readiness: VehicleReadiness[]; vehicles: Vehicle[]; vehicleIds: string[]; editable: boolean; deleteAction: () => void }) {
+  const m = useModal();
+  const facts: [string, string | undefined][] = [
+    ['Rig', data.meta.rig], ['Toad', data.meta.toad], ['Start', data.meta.start || meta.startText || undefined],
+    ['Duration', data.meta.duration || meta.durationText || undefined], ['Style', data.meta.style], ['RV miles', data.meta.rvMiles],
+  ];
+  return (
+    <div className="space-y-5">
+      <section className="card p-5">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-slate-300">Trip details</h2>
+          {editable && <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={() => m.setOpen(true)}><Pencil className="h-3.5 w-3.5" /> Edit</button>}
+        </div>
+        <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+          {facts.filter(([, v]) => v).map(([k, v]) => (
+            <div key={k} className="flex justify-between gap-3 border-b border-white/5 py-1.5 text-sm">
+              <span className="text-slate-500">{k}</span><span className="text-right text-slate-200">{v}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="card p-5">
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-300"><Gauge className="h-4 w-4 text-amber" /> Pre-trip readiness</h2>
+        {readiness.length === 0 ? (
+          <p className="text-sm text-slate-500">No vehicles linked. Edit the trip to link the RV and toad and see their maintenance status here.</p>
+        ) : (
+          <div className="space-y-2">
+            {readiness.map((v) => {
+              const sm = STATE_META[v.state];
+              return (
+                <div key={v.id} className="flex items-center justify-between rounded-xl border border-white/5 bg-ink-900 px-3 py-2.5">
+                  <span className="flex items-center gap-2.5"><span className={`h-2.5 w-2.5 rounded-full ${sm.dot}`} /><span className="font-semibold text-slate-100">{v.name}</span></span>
+                  <span className={`text-sm ${sm.text}`}>{v.headline}</span>
+                </div>
+              );
+            })}
+            <p className="pt-1 text-xs text-slate-500">Green = ready. Amber/red means open maintenance — check the vehicle in Fleet before you roll.</p>
+          </div>
+        )}
+      </section>
+
+      {editable && (
+        <Modal open={m.open} onClose={m.onClose} title="Edit trip">
+          <form action={A.updateTripMeta.bind(null, meta.id)} onSubmit={() => setTimeout(m.onClose, 50)} className="space-y-3">
+            <div><label className="label">Name</label><input name="name" defaultValue={meta.name} className="input" required /></div>
+            <div><label className="label">Subtitle</label><input name="subtitle" defaultValue={meta.subtitle ?? ''} className="input" /></div>
+            <div className="grid grid-cols-2 gap-3">
+              <div><label className="label">Start</label><input name="startText" defaultValue={meta.startText ?? ''} className="input" placeholder="~Aug 18, 2026" /></div>
+              <div><label className="label">Duration</label><input name="durationText" defaultValue={meta.durationText ?? ''} className="input" placeholder="~2 months" /></div>
+            </div>
+            <div><label className="label">Status</label>
+              <select name="status" defaultValue={meta.status} className="input">
+                <option value="planning">Planning</option><option value="active">Active</option><option value="completed">Completed</option>
+              </select>
+            </div>
+            <div>
+              <label className="label">Vehicles on this trip</label>
+              <div className="space-y-1.5">
+                {vehicles.map((v) => (
+                  <label key={v.id} className="flex items-center gap-2.5 text-sm text-slate-200">
+                    <input type="checkbox" name="vehicleIds" value={v.id} defaultChecked={vehicleIds.includes(v.id)} className="h-4 w-4 accent-amber" />
+                    {v.name}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <button className="btn-primary btn-lg w-full">Save</button>
+          </form>
+          <button
+            onClick={() => { if (confirm('Delete this whole trip? This cannot be undone.')) deleteAction(); }}
+            className="mt-3 w-full rounded-xl border border-over/30 px-4 py-2.5 text-sm font-semibold text-over hover:bg-over/10"
+          >
+            Delete trip
+          </button>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- Schedule ---------------- */
+function Schedule({ tripId, data, editable }: { tripId: string; data: TripData; editable: boolean }) {
+  const router = useRouter();
+  const m = useModal();
+  const [edit, setEdit] = useState<number | null>(null);
+  const row = edit !== null ? data.schedule[edit] : null;
+  const action = edit !== null ? A.updateScheduleRow.bind(null, tripId, edit) : A.addScheduleRow.bind(null, tripId);
+
+  return (
+    <section className="card p-5">
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="text-sm font-semibold text-slate-300">Day-by-day schedule</h2>
+        {editable && <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={() => { setEdit(null); m.setOpen(true); }}><Plus className="h-3.5 w-3.5" /> Add</button>}
+      </div>
+      <div className="divide-y divide-white/5">
+        {data.schedule.map((r, i) => (
+          <div key={i} className="flex gap-3 py-3">
+            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-ink-800 text-sm font-bold text-amber">{r.ph}</div>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs text-slate-500">{r.days}</div>
+              <div className="font-semibold text-slate-100">{r.where}</div>
+              {r.notes && <div className="mt-0.5 text-sm text-slate-400">{r.notes}</div>}
+            </div>
+            {editable && (
+              <div className="flex shrink-0 items-start gap-1">
+                <button onClick={() => { setEdit(i); m.setOpen(true); }} className="btn-ghost !px-2 !py-1.5"><Pencil className="h-3.5 w-3.5" /></button>
+                <button onClick={() => { if (confirm('Delete this phase?')) A.deleteScheduleRow(tripId, i).then(() => router.refresh()); }} className="btn-ghost !px-2 !py-1.5 text-slate-400 hover:text-over"><Trash2 className="h-3.5 w-3.5" /></button>
+              </div>
+            )}
+          </div>
+        ))}
+        {data.schedule.length === 0 && <p className="py-3 text-sm text-slate-500">No schedule yet. Add your first phase.</p>}
+      </div>
+      {editable && (
+        <Modal open={m.open} onClose={m.onClose} title={row ? 'Edit phase' : 'Add phase'}>
+          <form action={action} onSubmit={() => setTimeout(m.onClose, 50)} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div><label className="label">Phase #</label><input name="ph" defaultValue={row?.ph ?? ''} className="input" placeholder="1" /></div>
+              <div><label className="label">Days</label><input name="days" defaultValue={row?.days ?? ''} className="input" placeholder="Aug 20–24 (~5)" /></div>
+            </div>
+            <div><label className="label">Where</label><input name="where" defaultValue={row?.where ?? ''} className="input" required /></div>
+            <div><label className="label">Notes</label><input name="notes" defaultValue={row?.notes ?? ''} className="input" /></div>
+            <button className="btn-primary btn-lg w-full">{row ? 'Save' : 'Add'}</button>
+          </form>
+        </Modal>
+      )}
+    </section>
+  );
+}
+
+/* ---------------- Budget ---------------- */
+function Budget({ tripId, data, editable }: { tripId: string; data: TripData; editable: boolean }) {
+  const router = useRouter();
+  const m = useModal();
+  const [edit, setEdit] = useState<number | null>(null);
+  const op = data.budget.reduce((s, b) => s + b.amount, 0);
+  const extras = data.budgetExtras.reduce((s, b) => s + b.amount, 0);
+  const row = edit !== null ? data.budget[edit] : null;
+  const action = edit !== null ? A.updateBudgetRow.bind(null, tripId, edit) : A.addBudgetRow.bind(null, tripId);
+
+  return (
+    <section className="card p-5">
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="text-sm font-semibold text-slate-300">Budget — lean / optimized</h2>
+        {editable && <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={() => { setEdit(null); m.setOpen(true); }}><Plus className="h-3.5 w-3.5" /> Add</button>}
+      </div>
+      <div className="divide-y divide-white/5">
+        {data.budget.map((b, i) => (
+          <div key={i} className="flex items-start justify-between gap-3 py-2.5">
+            <div className="min-w-0"><div className="text-sm text-slate-200">{b.cat}</div>{b.note && <div className="text-xs text-slate-500">{b.note}</div>}</div>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="font-bold tabular-nums text-slate-100">{b.amount ? money(b.amount) : '—'}</span>
+              {editable && <>
+                <button onClick={() => { setEdit(i); m.setOpen(true); }} className="text-slate-500 hover:text-slate-200"><Pencil className="h-3.5 w-3.5" /></button>
+                <button onClick={() => A.deleteBudgetRow(tripId, i).then(() => router.refresh())} className="text-slate-500 hover:text-over"><Trash2 className="h-3.5 w-3.5" /></button>
+              </>}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 flex items-center justify-between rounded-xl bg-ink-800 px-4 py-3"><span className="font-semibold">Trip operating cost</span><span className="text-xl font-extrabold">{money(op)}</span></div>
+      {data.budgetExtras.length > 0 && (
+        <>
+          <div className="mt-4 mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">On top of that</div>
+          <div className="divide-y divide-white/5">
+            {data.budgetExtras.map((b, i) => (
+              <div key={i} className="flex items-start justify-between gap-3 py-2.5"><div><div className="text-sm text-slate-200">{b.cat}</div>{b.note && <div className="text-xs text-slate-500">{b.note}</div>}</div><span className="font-bold tabular-nums text-slate-100">{money(b.amount)}</span></div>
+            ))}
+          </div>
+          <div className="mt-3 flex items-center justify-between rounded-xl bg-ink-800 px-4 py-3"><span className="font-semibold">All-in (incl. gear + reserve)</span><span className="text-xl font-extrabold text-amber">{money(op + extras)}</span></div>
+        </>
+      )}
+      {editable && (
+        <Modal open={m.open} onClose={m.onClose} title={row ? 'Edit line' : 'Add budget line'}>
+          <form action={action} onSubmit={() => setTimeout(m.onClose, 50)} className="space-y-3">
+            <div><label className="label">Category</label><input name="cat" defaultValue={row?.cat ?? ''} className="input" required /></div>
+            <div><label className="label">Amount ($)</label><input name="amount" inputMode="decimal" defaultValue={row?.amount ?? ''} className="input" /></div>
+            <div><label className="label">Note</label><input name="note" defaultValue={row?.note ?? ''} className="input" /></div>
+            <button className="btn-primary btn-lg w-full">{row ? 'Save' : 'Add'}</button>
+          </form>
+        </Modal>
+      )}
+    </section>
+  );
+}
+
+/* ---------------- Expenses ---------------- */
+function Expenses({ tripId, data, editable }: { tripId: string; data: TripData; editable: boolean }) {
+  const router = useRouter();
+  const spent = data.expenses.reduce((s, e) => s + e.amt, 0);
+  const est = data.budget.reduce((s, b) => s + b.amount, 0);
+  const pct = est ? Math.min(100, Math.round((spent / est) * 100)) : 0;
+  const over = spent > est;
+  const roll: Record<string, number> = {};
+  EXPENSE_CATS.forEach((c) => (roll[c] = 0));
+  data.expenses.forEach((e) => (roll[e.cat] = (roll[e.cat] || 0) + e.amt));
+
+  return (
+    <div className="space-y-4">
+      <div className="card flex items-center justify-between p-4">
+        <div><div className="text-xs text-slate-500">Spent so far</div><div className="text-2xl font-extrabold">{money(spent)}</div></div>
+        <div className="text-right"><div className="text-xs text-slate-500">Budget est.</div><div className={`text-2xl font-extrabold ${over ? 'text-over' : 'text-good'}`}>{money(est)}</div></div>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-ink-800"><div className={`h-full ${over ? 'bg-over' : 'bg-good'}`} style={{ width: `${pct}%` }} /></div>
+      <p className="text-xs text-slate-500">{over ? `Over estimate by ${money(spent - est)}` : `Remaining: ${money(est - spent)}`} · {pct}% of budget</p>
+
+      {editable && (
+        <div className="card p-4">
+          <h3 className="mb-3 text-sm font-semibold text-slate-300">Log an expense</h3>
+          <form action={A.addExpense.bind(null, tripId)} className="space-y-2">
+            <div className="grid grid-cols-[1.3fr_1fr_auto] gap-2">
+              <select name="cat" className="input !mb-0">{EXPENSE_CATS.map((c) => <option key={c}>{c}</option>)}</select>
+              <input name="amt" inputMode="decimal" placeholder="$ amount" className="input !mb-0" />
+              <button className="btn-primary">Add</button>
+            </div>
+            <input name="note" placeholder="note (optional) — e.g. Moab fill-up" className="input !mb-0" />
+          </form>
+        </div>
+      )}
+
+      <div className="card p-4">
+        <h3 className="mb-2 text-sm font-semibold text-slate-300">By category</h3>
+        <div className="divide-y divide-white/5">
+          {EXPENSE_CATS.map((c) => {
+            const est2 = EXPENSE_CAT_ESTIMATES[c] || 0;
+            return (
+              <div key={c} className="flex items-center justify-between py-2 text-sm">
+                <div className="text-slate-300">{c}<div className="text-xs text-slate-500">vs ~{money(est2)} est.</div></div>
+                <div className={`font-bold tabular-nums ${roll[c] > est2 && est2 > 0 ? 'text-over' : 'text-slate-100'}`}>{money(roll[c])}</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="card p-4">
+        <h3 className="mb-2 text-sm font-semibold text-slate-300">Log</h3>
+        {data.expenses.length === 0 ? <p className="text-sm text-slate-500">No expenses yet.</p> : (
+          <div className="divide-y divide-white/5">
+            {[...data.expenses].reverse().map((e) => (
+              <div key={e.id} className="flex items-center justify-between py-2 text-sm">
+                <div>{e.cat}{e.note ? <span className="text-slate-500"> · {e.note}</span> : ''}<div className="text-xs text-slate-600">{e.date}</div></div>
+                <div className="flex items-center gap-3"><b className="tabular-nums">{money(e.amt)}</b>{editable && <button onClick={() => A.deleteExpense(tripId, e.id).then(() => router.refresh())} className="text-over">✕</button>}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- Packing ---------------- */
+function Packing({ tripId, data, editable }: { tripId: string; data: TripData; editable: boolean }) {
+  const router = useRouter();
+  const [open, setOpen] = useState<Record<number, boolean>>({ 0: true });
+  const key = (sec: string, item: string) => sec + '|' + item;
+
+  return (
+    <div className="space-y-2">
+      <div className="mb-1 flex items-center justify-between">
+        <p className="text-xs text-slate-500">Tap items to check them off — saved for everyone on the trip.</p>
+        {editable && <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={() => { if (confirm('Clear all checkmarks?')) A.resetChecks(tripId).then(() => router.refresh()); }}><RotateCcw className="h-3.5 w-3.5" /> Reset</button>}
+      </div>
+      {data.checklists.map((sec, si) => {
+        const total = sec.items.length;
+        const done = sec.items.filter((it) => data.checkState[key(sec.section, it)]).length;
+        const isOpen = open[si] ?? false;
+        return (
+          <div key={si} className="overflow-hidden rounded-xl border border-white/5">
+            <button onClick={() => setOpen({ ...open, [si]: !isOpen })} className="flex w-full items-center justify-between bg-ink-850 px-4 py-3 text-left">
+              <span className="font-semibold text-slate-200">{sec.section}</span>
+              <span className="flex items-center gap-2 text-xs text-slate-500">{done}/{total}<ChevronDown className={`h-4 w-4 transition ${isOpen ? 'rotate-180' : ''}`} /></span>
+            </button>
+            {isOpen && (
+              <div className="bg-ink-900/50">
+                {sec.items.map((it) => {
+                  const on = !!data.checkState[key(sec.section, it)];
+                  return (
+                    <button key={it} disabled={!editable} onClick={() => A.toggleCheck(tripId, key(sec.section, it)).then(() => router.refresh())}
+                      className="flex w-full items-center gap-3 border-t border-white/5 px-4 py-2.5 text-left hover:bg-white/5 disabled:cursor-default">
+                      <span className={`grid h-5 w-5 shrink-0 place-items-center rounded border ${on ? 'border-good bg-good text-ink-950' : 'border-slate-600'}`}>{on ? '✓' : ''}</span>
+                      <span className={`text-sm ${on ? 'text-slate-500 line-through' : 'text-slate-200'}`}>{it}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {data.checklists.length === 0 && <p className="card p-5 text-sm text-slate-500">No checklists yet.</p>}
+    </div>
+  );
+}
+
+/* ---------------- Camps ---------------- */
+function Camps({ tripId, data, editable }: { tripId: string; data: TripData; editable: boolean }) {
+  const router = useRouter();
+  const [filter, setFilter] = useState<string>('boon');
+  const m = useModal();
+  const FILTERS = [{ k: 'all', label: 'All' }, { k: 'boon', label: '⛺ Boondocking' }, { k: 'park', label: '🏞️ Parks' }, { k: 'jeep', label: '🧭 Jeep-only' }];
+  const list = data.stops.filter((s) => s.id !== 'home' && (filter === 'all' || s.type === filter));
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <div className="flex flex-wrap gap-1.5">
+          {FILTERS.map((f) => (
+            <button key={f.k} onClick={() => setFilter(f.k)} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${f.k === filter ? 'border-amber text-white' : 'border-white/10 text-slate-400'}`}>{f.label}</button>
+          ))}
+        </div>
+        {editable && <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={() => m.setOpen(true)}><Plus className="h-3.5 w-3.5" /> Add place</button>}
+      </div>
+      {list.map((s) => {
+        const log = data.campLog[s.id] || {};
+        const color = STOP_META[s.type]?.color || '#888';
+        return (
+          <div key={s.id} className="card p-4">
+            <div className="flex items-start justify-between gap-2">
+              <span className="chip" style={{ background: color + '22', color }}>{s.tag || s.type}</span>
+              {editable && <button onClick={() => { if (confirm(`Delete "${s.name}"?`)) A.deleteStop(tripId, s.id).then(() => router.refresh()); }} className="text-slate-500 hover:text-over"><Trash2 className="h-4 w-4" /></button>}
+            </div>
+            <h3 className="mt-1.5 font-bold text-slate-100">{s.name}</h3>
+            {s.warn && <p className="mt-1 text-sm text-soon">⚠️ {s.warn}</p>}
+            <p className="mt-1 text-sm text-slate-400">{s.body}</p>
+            <p className="mt-1.5 text-xs text-slate-600">{s.lat.toFixed(4)}, {s.lng.toFixed(4)}{s.approx ? ' · approx' : ''} · <a href={`https://www.google.com/maps?q=${s.lat},${s.lng}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-amber">open in maps <ExternalLink className="h-3 w-3" /></a></p>
+            {editable && (
+              <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-white/5 pt-3">
+                <button onClick={() => A.setCampLog(tripId, s.id, 'visited', !log.visited).then(() => router.refresh())} className={`chip ${log.visited ? 'bg-good/15 text-good' : 'bg-white/5 text-slate-400'}`}>{log.visited ? '✓ visited' : 'mark visited'}</button>
+                <div className="flex items-center gap-0.5">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button key={n} onClick={() => A.setCampLog(tripId, s.id, 'rating', String(n)).then(() => router.refresh())}>
+                      <Star className={`h-4 w-4 ${Number(log.rating) >= n ? 'fill-amber text-amber' : 'text-slate-600'}`} />
+                    </button>
+                  ))}
+                </div>
+                <input defaultValue={log.note || ''} placeholder="your notes…" onBlur={(e) => { if (e.target.value !== (log.note || '')) A.setCampLog(tripId, s.id, 'note', e.target.value).then(() => router.refresh()); }} className="input !mb-0 flex-1 !py-2 text-sm" />
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {list.length === 0 && <p className="card p-5 text-sm text-slate-500">No places in this filter yet.</p>}
+
+      {editable && (
+        <Modal open={m.open} onClose={m.onClose} title="Add a place">
+          <form action={A.addStop.bind(null, tripId)} onSubmit={() => setTimeout(m.onClose, 50)} className="space-y-3">
+            <div><label className="label">Name</label><input name="name" className="input" required /></div>
+            <div className="grid grid-cols-2 gap-3">
+              <div><label className="label">Type</label><select name="type" className="input"><option value="boon">Boondocking</option><option value="park">Park / stop</option><option value="jeep">Jeep-only</option><option value="home">Home</option></select></div>
+              <div><label className="label">Tag</label><input name="tag" className="input" placeholder="Boondocking · Moab" /></div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div><label className="label">Latitude</label><input name="lat" inputMode="decimal" className="input" placeholder="38.573" /></div>
+              <div><label className="label">Longitude</label><input name="lng" inputMode="decimal" className="input" placeholder="-109.55" /></div>
+            </div>
+            <div><label className="label">Notes</label><input name="body" className="input" /></div>
+            <div><label className="label">Warning (optional)</label><input name="warn" className="input" /></div>
+            <button className="btn-primary btn-lg w-full">Add place</button>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- Reference ---------------- */
+function Reference({ data }: { data: TripData }) {
+  return (
+    <div className="space-y-4">
+      {data.reference.map((block, i) => (
+        <section key={i} className="card p-5">
+          <h3 className="mb-2 font-bold text-slate-100">{block.h}</h3>
+          <div className="divide-y divide-white/5">
+            {block.rows.map(([k, v], j) => (
+              <div key={j} className="flex justify-between gap-4 py-2 text-sm"><span className="w-2/5 shrink-0 font-medium text-slate-300">{k}</span><span className="text-right text-slate-400">{v}</span></div>
+            ))}
+          </div>
+        </section>
+      ))}
+      {data.reference.length === 0 && <p className="card p-5 text-sm text-slate-500">No reference notes yet.</p>}
+    </div>
+  );
+}

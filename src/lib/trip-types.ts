@@ -1,0 +1,88 @@
+// Client-safe trip types & constants (no server imports).
+
+export type StopType = 'home' | 'park' | 'boon' | 'jeep';
+
+export interface TripStop {
+  id: string;
+  type: StopType;
+  name: string;
+  lat: number;
+  lng: number;
+  tag?: string;
+  warn?: string;
+  body: string;
+  approx?: boolean;
+}
+
+export interface ScheduleRow { ph: string; days: string; where: string; notes: string }
+export interface BudgetRow { cat: string; amount: number; note?: string }
+export interface ChecklistSection { section: string; items: string[] }
+export interface ReferenceBlock { h: string; rows: [string, string][] }
+export interface Expense { id: number; cat: string; amt: number; note?: string; date: string }
+export interface CampLogEntry { visited?: boolean; rating?: string; note?: string }
+
+export interface TripMeta {
+  title?: string;
+  rig?: string;
+  toad?: string;
+  start?: string;
+  duration?: string;
+  style?: string;
+  rvMiles?: string;
+  operating?: number;
+}
+
+export interface TripData {
+  meta: TripMeta;
+  routeOutbound: [number, number][];
+  routeHome: [number, number][];
+  stops: TripStop[];
+  schedule: ScheduleRow[];
+  budget: BudgetRow[];
+  budgetExtras: BudgetRow[];
+  checklists: ChecklistSection[];
+  reference: ReferenceBlock[];
+  expenses: Expense[];
+  campLog: Record<string, CampLogEntry>;
+  checkState: Record<string, boolean>;
+}
+
+export const STOP_META: Record<StopType, { label: string; color: string }> = {
+  home: { label: 'Home', color: '#a855f7' },
+  park: { label: 'Park / stop', color: '#22c55e' },
+  boon: { label: 'Boondocking', color: '#38bdf8' },
+  jeep: { label: 'Jeep-only / caution', color: '#F5A623' },
+};
+
+export const EXPENSE_CATS = ['Fuel (RV)', 'Fuel (Jeep)', 'Propane', 'Groceries', 'Camping/dump', 'Park/permit', 'Misc'];
+
+export const EXPENSE_CAT_ESTIMATES: Record<string, number> = {
+  'Fuel (RV)': 2480,
+  'Fuel (Jeep)': 660,
+  Propane: 340,
+  Groceries: 800,
+  'Camping/dump': 300,
+  'Park/permit': 20,
+  Misc: 350,
+};
+
+export function money(n: number): string {
+  return '$' + Math.round(n).toLocaleString();
+}
+
+export function emptyTrip(): TripData {
+  return {
+    meta: {},
+    routeOutbound: [],
+    routeHome: [],
+    stops: [],
+    schedule: [],
+    budget: [],
+    budgetExtras: [],
+    checklists: [],
+    reference: [],
+    expenses: [],
+    campLog: {},
+    checkState: {},
+  };
+}
