@@ -5,7 +5,7 @@ services:
   spooner-garage:
     build: .
     # Or use a prebuilt image once you publish one:
-    # image: ghcr.io/YOURNAME/spooner-garage:latest
+    # image: ghcr.io/nogref/spoonergarage:latest
     container_name: spooner-garage
     restart: unless-stopped
     ports:

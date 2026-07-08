@@ -1,17 +1,17 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>SpoonerGarage</Name>
-  <Repository>ghcr.io/YOURNAME/spooner-garage:latest</Repository>
+  <Repository>ghcr.io/nogref/spoonergarage:latest</Repository>
   <Registry>https://ghcr.io/</Registry>
   <Network>bridge</Network>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
-  <Support/>
-  <Project/>
+  <Support>https://github.com/Nogref/spoonergarage/issues</Support>
+  <Project>https://github.com/Nogref/spoonergarage</Project>
   <Overview>The Spooner Garage — a clean, self-hosted maintenance hub for the family fleet. Tracks oil changes and full service schedules (whichever comes first), mileage with estimation, storage mode, documents, and sends email + ntfy reminders. Auth via Pocket ID (OIDC).</Overview>
   <Category>Tools: HomeAutomation:</Category>
   <WebUI>http://[IP]:[PORT:3000]/</WebUI>
-  <Icon>https://raw.githubusercontent.com/YOURNAME/spooner-garage/main/public/icon.png</Icon>
+  <Icon>https://raw.githubusercontent.com/Nogref/spoonergarage/main/public/icon.png</Icon>
   <ExtraParams/>
   <PostArgs/>
   <DateInstalled/>

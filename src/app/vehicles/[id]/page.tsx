@@ -6,6 +6,9 @@ import { fmtMiles, fmtDate, fmtMoney, vehicleSubtitle } from '@/lib/utils';
 import { StatusPill, STATE_META, ProgressRing } from '@/components/ui';
 import { UpdateOdometerButton, LogServiceButton, StorageToggleButton } from '@/components/vehicle-actions';
 import { StorageChecklist } from '@/components/storage-checklist';
+import { AddDocumentButton, AttachReceiptButton } from '@/components/document-upload';
+import { DocumentGrid } from '@/components/document-grid';
+import { getCurrentUser, canEdit as canEditUser } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +18,8 @@ export default async function VehiclePage({ params }: { params: { id: string } }
   const { vehicle, currentMiles, estimated, items, state, openStorage } = data;
   const stored = vehicle.status === 'in_storage';
   const itemChoices = vehicle.serviceItems.map((i) => ({ id: i.id, type: i.type }));
+  const user = await getCurrentUser();
+  const editable = canEditUser(user);
 
   return (
     <div className="space-y-6">
@@ -99,16 +104,24 @@ export default async function VehiclePage({ params }: { params: { id: string } }
         <div className="flex flex-col divide-y divide-white/5">
           {vehicle.serviceLogs.map((log) => (
             <div key={log.id} className="flex items-start justify-between gap-3 py-3">
-              <div>
+              <div className="min-w-0">
                 <div className="font-semibold text-slate-100">{log.description}</div>
                 <div className="text-sm text-slate-500">
                   {fmtDate(log.date)}
                   {log.odometer ? ` · ${fmtMiles(log.odometer)} mi` : ''}
                   {log.vendor ? ` · ${log.vendor}` : ''}
-                  {log.documents.length ? ` · ${log.documents.length} doc${log.documents.length > 1 ? 's' : ''}` : ''}
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {log.documents.map((d) => (
+                    <a key={d.id} href={`/uploads/${d.storedPath}`} target="_blank" rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-amber hover:underline">
+                      <FileText className="h-3.5 w-3.5" /> {d.filename}
+                    </a>
+                  ))}
+                  {editable && <AttachReceiptButton vehicleId={vehicle.id} serviceLogId={log.id} />}
                 </div>
               </div>
-              <div className="text-sm font-semibold text-slate-300">{fmtMoney(log.cost)}</div>
+              <div className="shrink-0 text-sm font-semibold text-slate-300">{fmtMoney(log.cost)}</div>
             </div>
           ))}
           {vehicle.serviceLogs.length === 0 && (
@@ -119,23 +132,13 @@ export default async function VehiclePage({ params }: { params: { id: string } }
 
       {/* Documents */}
       <section className="card p-5">
-        <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-slate-300">
-          <FileText className="h-4 w-4 text-amber" /> Documents
-        </div>
-        {vehicle.documents.length === 0 ? (
-          <p className="text-sm text-slate-500">
-            No documents yet. Receipts you attach when logging a service will appear here, organized by type.
-          </p>
-        ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {vehicle.documents.map((d) => (
-              <a key={d.id} href={`/uploads/${d.storedPath}`} target="_blank" className="btn-ghost justify-start !py-3">
-                <FileText className="h-4 w-4 shrink-0" />
-                <span className="truncate">{d.filename}</span>
-              </a>
-            ))}
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-semibold text-slate-300">
+            <FileText className="h-4 w-4 text-amber" /> Documents
           </div>
-        )}
+          {editable && <AddDocumentButton vehicleId={vehicle.id} />}
+        </div>
+        <DocumentGrid vehicleId={vehicle.id} docs={vehicle.documents} canEdit={editable} />
       </section>
     </div>
   );

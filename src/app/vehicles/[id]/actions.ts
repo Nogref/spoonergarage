@@ -1,8 +1,10 @@
 'use server';
 
+import fs from 'fs/promises';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser, canEdit } from '@/lib/auth';
+import { resolveWithin } from '@/lib/uploads';
 
 async function assertCanEdit() {
   const user = await getCurrentUser();
@@ -98,6 +100,17 @@ export async function setStorage(vehicleId: string, enterStorage: boolean) {
   }
   revalidatePath(`/vehicles/${vehicleId}`);
   revalidatePath('/');
+}
+
+export async function deleteDocument(vehicleId: string, documentId: string) {
+  await assertCanEdit();
+  const doc = await prisma.document.findUnique({ where: { id: documentId } });
+  if (doc && doc.vehicleId === vehicleId) {
+    const abs = resolveWithin(doc.storedPath);
+    if (abs) await fs.unlink(abs).catch(() => {});
+    await prisma.document.delete({ where: { id: documentId } });
+    revalidatePath(`/vehicles/${vehicleId}`);
+  }
 }
 
 export async function toggleChecklistItem(vehicleId: string, storageId: string, which: 'prep' | 'wake', index: number) {
