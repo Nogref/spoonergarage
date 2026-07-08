@@ -6,6 +6,8 @@ WORKDIR /app
 # ---- Dependencies ----
 FROM base AS deps
 COPY package.json package-lock.json ./
+# Prisma's postinstall (`prisma generate`) needs the schema present during install.
+COPY prisma ./prisma
 RUN npm ci
 
 # ---- Build ----
