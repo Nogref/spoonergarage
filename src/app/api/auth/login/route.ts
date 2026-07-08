@@ -4,6 +4,8 @@ import { AUTH_MODE, setSession } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { oidcEnabled, buildAuthUrl, randomToken } from '@/lib/oidc';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
   if (!oidcEnabled() || AUTH_MODE !== 'oidc') {
     // Dev mode: log straight in as the admin user.

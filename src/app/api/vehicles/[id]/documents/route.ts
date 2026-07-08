@@ -3,6 +3,8 @@ import { prisma } from '@/lib/prisma';
 import { getCurrentUser, canEdit } from '@/lib/auth';
 import { saveUpload, isAllowedType, MAX_BYTES, DOC_CATEGORIES } from '@/lib/uploads';
 
+export const dynamic = 'force-dynamic';
+
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const user = await getCurrentUser();
   if (!canEdit(user)) return NextResponse.json({ error: 'Not authorized' }, { status: 403 });

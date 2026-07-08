@@ -3,6 +3,8 @@ import fs from 'fs/promises';
 import { getCurrentUser } from '@/lib/auth';
 import { resolveWithin } from '@/lib/uploads';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: NextRequest, { params }: { params: { path: string[] } }) {
   const user = await getCurrentUser();
   if (!user) return new NextResponse('Unauthorized', { status: 401 });
