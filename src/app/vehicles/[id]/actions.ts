@@ -1,6 +1,7 @@
 'use server';
 
 import fs from 'fs/promises';
+import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser, canEdit } from '@/lib/auth';
@@ -102,6 +103,29 @@ export async function setStorage(vehicleId: string, enterStorage: boolean) {
   revalidatePath('/');
 }
 
+export async function updateVehicle(vehicleId: string, formData: FormData) {
+  await assertCanEdit();
+  const name = String(formData.get('name') || '').trim();
+  if (!name) return;
+  await prisma.vehicle.update({
+    where: { id: vehicleId },
+    data: {
+      name,
+      year: formData.get('year') ? parseInt(String(formData.get('year')), 10) || null : null,
+      make: String(formData.get('make') || '') || null,
+      model: String(formData.get('model') || '') || null,
+      trim: String(formData.get('trim') || '') || null,
+      color: String(formData.get('color') || '') || null,
+      vin: String(formData.get('vin') || '').trim().toUpperCase() || null,
+      engine: String(formData.get('engine') || '') || null,
+      avgMilesPerYear: formData.get('avg') ? parseInt(String(formData.get('avg')), 10) || 6000 : 6000,
+    },
+  });
+  revalidatePath(`/vehicles/${vehicleId}`);
+  revalidatePath('/');
+  redirect(`/vehicles/${vehicleId}`);
+}
+
 export async function deleteDocument(vehicleId: string, documentId: string) {
   await assertCanEdit();
   const doc = await prisma.document.findUnique({ where: { id: documentId } });
@@ -111,6 +135,86 @@ export async function deleteDocument(vehicleId: string, documentId: string) {
     await prisma.document.delete({ where: { id: documentId } });
     revalidatePath(`/vehicles/${vehicleId}`);
   }
+}
+
+// ---- Maintenance schedule editing ----
+
+function intOrNull(fd: FormData, key: string): number | null {
+  const raw = String(fd.get(key) || '').replace(/[^0-9]/g, '');
+  return raw ? parseInt(raw, 10) : null;
+}
+
+export async function addServiceItem(vehicleId: string, formData: FormData) {
+  await assertCanEdit();
+  const type = String(formData.get('type') || '').trim();
+  if (!type) return;
+  const intervalMiles = intOrNull(formData, 'intervalMiles');
+  const intervalMonths = intOrNull(formData, 'intervalMonths');
+  const latest = await prisma.odometerReading.findFirst({ where: { vehicleId }, orderBy: { readingDate: 'desc' } });
+  const count = await prisma.serviceItem.count({ where: { vehicleId } });
+  await prisma.serviceItem.create({
+    data: {
+      vehicleId,
+      type,
+      category: /tire/i.test(type) ? 'tires' : 'maintenance',
+      intervalMiles,
+      intervalMonths,
+      lastDoneDate: new Date(),
+      lastDoneMiles: latest?.miles ?? null,
+      sortOrder: count,
+    },
+  });
+  revalidatePath(`/vehicles/${vehicleId}`);
+  revalidatePath('/');
+}
+
+export async function updateServiceItem(vehicleId: string, itemId: string, formData: FormData) {
+  await assertCanEdit();
+  const type = String(formData.get('type') || '').trim();
+  await prisma.serviceItem.update({
+    where: { id: itemId },
+    data: {
+      ...(type ? { type } : {}),
+      intervalMiles: intOrNull(formData, 'intervalMiles'),
+      intervalMonths: intOrNull(formData, 'intervalMonths'),
+    },
+  });
+  revalidatePath(`/vehicles/${vehicleId}`);
+  revalidatePath('/');
+}
+
+export async function deleteServiceItem(vehicleId: string, itemId: string) {
+  await assertCanEdit();
+  await prisma.serviceItem.delete({ where: { id: itemId } }).catch(() => {});
+  revalidatePath(`/vehicles/${vehicleId}`);
+  revalidatePath('/');
+}
+
+// ---- Registration / insurance / inspection ----
+
+export async function saveCompliance(vehicleId: string, complianceId: string | null, formData: FormData) {
+  await assertCanEdit();
+  const type = String(formData.get('type') || 'registration');
+  const provider = String(formData.get('provider') || '').trim() || null;
+  const policyNumber = String(formData.get('policyNumber') || '').trim() || null;
+  const expiresStr = String(formData.get('expiresOn') || '');
+  if (!expiresStr) return;
+  const expiresOn = new Date(expiresStr);
+  const reminderDays = intOrNull(formData, 'reminderDays') ?? 30;
+  if (complianceId) {
+    await prisma.compliance.update({ where: { id: complianceId }, data: { type, provider, policyNumber, expiresOn, reminderDays } });
+    await prisma.reminder.deleteMany({ where: { refKey: `compliance:${complianceId}` } });
+  } else {
+    await prisma.compliance.create({ data: { vehicleId, type, provider, policyNumber, expiresOn, reminderDays } });
+  }
+  revalidatePath(`/vehicles/${vehicleId}`);
+}
+
+export async function deleteCompliance(vehicleId: string, complianceId: string) {
+  await assertCanEdit();
+  await prisma.reminder.deleteMany({ where: { refKey: `compliance:${complianceId}` } });
+  await prisma.compliance.delete({ where: { id: complianceId } }).catch(() => {});
+  revalidatePath(`/vehicles/${vehicleId}`);
 }
 
 export async function toggleChecklistItem(vehicleId: string, storageId: string, which: 'prep' | 'wake', index: number) {

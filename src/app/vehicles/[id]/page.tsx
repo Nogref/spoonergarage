@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, Gauge, Droplet, FileText, Wrench, ParkingCircle } from 'lucide-react';
+import { ArrowLeft, Gauge, Droplet, FileText, Wrench, ParkingCircle, Pencil } from 'lucide-react';
 import { getVehicleDetail } from '@/lib/vehicle-data';
 import { fmtMiles, fmtDate, fmtMoney, vehicleSubtitle } from '@/lib/utils';
 import { StatusPill, STATE_META, ProgressRing } from '@/components/ui';
@@ -8,6 +8,8 @@ import { UpdateOdometerButton, LogServiceButton, StorageToggleButton } from '@/c
 import { StorageChecklist } from '@/components/storage-checklist';
 import { AddDocumentButton, AttachReceiptButton } from '@/components/document-upload';
 import { DocumentGrid } from '@/components/document-grid';
+import { ScheduleManager } from '@/components/schedule-manager';
+import { ComplianceManager } from '@/components/compliance-manager';
 import { getCurrentUser, canEdit as canEditUser } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -15,11 +17,22 @@ export const dynamic = 'force-dynamic';
 export default async function VehiclePage({ params }: { params: { id: string } }) {
   const data = await getVehicleDetail(params.id);
   if (!data) notFound();
-  const { vehicle, currentMiles, estimated, items, state, openStorage } = data;
+  const { vehicle, currentMiles, estimated, items, compliance, state, openStorage } = data;
   const stored = vehicle.status === 'in_storage';
   const itemChoices = vehicle.serviceItems.map((i) => ({ id: i.id, type: i.type }));
   const user = await getCurrentUser();
   const editable = canEditUser(user);
+  const complianceRows = compliance.map((c) => ({
+    id: c.record.id,
+    type: c.record.type,
+    provider: c.record.provider,
+    policyNumber: c.record.policyNumber,
+    expiresOn: c.record.expiresOn.toISOString().slice(0, 10),
+    reminderDays: c.record.reminderDays,
+    label: c.label,
+    statusLabel: c.status.label,
+    state: c.status.state,
+  }));
 
   return (
     <div className="space-y-6">
@@ -31,9 +44,16 @@ export default async function VehiclePage({ params }: { params: { id: string } }
       <section className="card overflow-hidden">
         <div className="relative h-36 bg-gradient-to-br from-ink-800 to-ink-900">
           <div className="absolute left-5 top-4"><StatusPill state={state} /></div>
+          {editable && (
+            <Link href={`/vehicles/${vehicle.id}/edit`} className="btn-ghost absolute right-4 top-4 !px-2.5 !py-2" title="Edit vehicle">
+              <Pencil className="h-4 w-4" />
+            </Link>
+          )}
           <div className="absolute bottom-4 left-5 right-5">
             <h1 className="text-2xl font-extrabold text-white">{vehicle.name}</h1>
-            <p className="text-sm text-slate-400">{vehicleSubtitle(vehicle) || '—'}{vehicle.color ? ` · ${vehicle.color}` : ''}</p>
+            <p className="text-sm text-slate-400">
+              {vehicleSubtitle(vehicle) || '—'}{vehicle.color ? ` · ${vehicle.color}` : ''}{vehicle.engine ? ` · ${vehicle.engine}` : ''}
+            </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3 p-5">
@@ -67,8 +87,16 @@ export default async function VehiclePage({ params }: { params: { id: string } }
 
       {/* Maintenance schedule */}
       <section className="card p-5">
-        <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-slate-300">
-          <Wrench className="h-4 w-4 text-amber" /> Maintenance schedule
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-semibold text-slate-300">
+            <Wrench className="h-4 w-4 text-amber" /> Maintenance schedule
+          </div>
+          {editable && (
+            <ScheduleManager
+              vehicleId={vehicle.id}
+              items={vehicle.serviceItems.map((i) => ({ id: i.id, type: i.type, intervalMiles: i.intervalMiles, intervalMonths: i.intervalMonths }))}
+            />
+          )}
         </div>
         <div className="flex flex-col divide-y divide-white/5">
           {items.map(({ item, status, label }) => {
@@ -95,6 +123,13 @@ export default async function VehiclePage({ params }: { params: { id: string } }
           {items.length === 0 && <p className="py-3 text-sm text-slate-500">No service items yet.</p>}
         </div>
       </section>
+
+      {/* Registration / insurance / inspection */}
+      {editable ? (
+        <ComplianceManager vehicleId={vehicle.id} rows={complianceRows} />
+      ) : complianceRows.length > 0 ? (
+        <ComplianceManager vehicleId={vehicle.id} rows={complianceRows} />
+      ) : null}
 
       {/* History */}
       <section className="card p-5">

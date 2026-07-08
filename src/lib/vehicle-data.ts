@@ -1,5 +1,7 @@
 import { prisma } from './prisma';
-import { estimateMiles, itemStatus, rollupVehicleState, humanDue, type ItemStatus, type VehicleState } from './due';
+import { estimateMiles, itemStatus, rollupVehicleState, humanDue, complianceStatus, type ItemStatus, type VehicleState } from './due';
+
+const COMPLIANCE_LABELS: Record<string, string> = { registration: 'Registration', insurance: 'Insurance', inspection: 'Inspection' };
 
 export interface FleetVehicle {
   id: string;
@@ -26,6 +28,7 @@ export async function getFleet(): Promise<FleetVehicle[]> {
     include: {
       serviceItems: { where: { active: true }, orderBy: { sortOrder: 'asc' } },
       odometer: { orderBy: { readingDate: 'desc' }, take: 1 },
+      compliance: true,
     },
   });
 
@@ -35,13 +38,19 @@ export async function getFleet(): Promise<FleetVehicle[]> {
     const stored = v.status === 'in_storage';
 
     const statuses = v.serviceItems.map((it) => ({ it, s: itemStatus(it, miles, stored) }));
-    const state = rollupVehicleState(v.status, statuses.map((x) => x.s.state));
+    const compAttention = v.compliance
+      .map((c) => ({ c, cs: complianceStatus(c.expiresOn, c.reminderDays) }))
+      .filter((x) => x.cs.state !== 'good')
+      .map((x) => ({ type: `${COMPLIANCE_LABELS[x.c.type] || x.c.type} ${x.cs.daysLeft <= 0 ? 'expired' : 'expiring'}`, label: x.cs.label, state: x.cs.state }));
+
+    const allStates = [...statuses.map((x) => x.s.state), ...compAttention.map((c) => c.state as any)];
+    const state = rollupVehicleState(v.status, allStates);
 
     const oilEntry = statuses.find((x) => /oil/i.test(x.it.type));
-    const attention = statuses
-      .filter((x) => x.s.state !== 'good')
-      .sort((a, b) => (a.s.state === 'overdue' ? -1 : 1))
-      .map((x) => ({ type: x.it.type, label: humanDue(x.s, stored), state: x.s.state }));
+    const attention = [
+      ...statuses.filter((x) => x.s.state !== 'good').map((x) => ({ type: x.it.type, label: humanDue(x.s, stored), state: x.s.state })),
+      ...compAttention,
+    ].sort((a, b) => (a.state === 'overdue' ? -1 : 1));
 
     let headline: string;
     if (stored && state !== 'overdue') headline = 'In storage — mileage paused';
@@ -93,8 +102,11 @@ export async function getVehicleDetail(id: string) {
     const s = itemStatus(it, miles, stored);
     return { item: it, status: s, label: humanDue(s, stored) };
   });
-  const state = rollupVehicleState(v.status, items.map((x) => x.status.state));
+  const compliance = v.compliance
+    .map((c) => ({ record: c, status: complianceStatus(c.expiresOn, c.reminderDays), label: COMPLIANCE_LABELS[c.type] || c.type }))
+    .sort((a, b) => a.status.daysLeft - b.status.daysLeft);
+  const state = rollupVehicleState(v.status, [...items.map((x) => x.status.state), ...compliance.map((c) => c.status.state)]);
   const openStorage = v.storage.find((s) => !s.endDate) || null;
 
-  return { vehicle: v, currentMiles: miles, estimated, items, state, openStorage };
+  return { vehicle: v, currentMiles: miles, estimated, items, compliance, state, openStorage };
 }

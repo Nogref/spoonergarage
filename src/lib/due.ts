@@ -118,6 +118,13 @@ export function rollupVehicleState(vehicleStatus: string, itemStates: DueState[]
   return 'good';
 }
 
+export function complianceStatus(expiresOn: Date, reminderDays: number, now = new Date()): { state: DueState; label: string; daysLeft: number } {
+  const daysLeft = differenceInCalendarDays(expiresOn, now);
+  const state: DueState = daysLeft <= 0 ? 'overdue' : daysLeft <= reminderDays ? 'soon' : 'good';
+  const label = daysLeft <= 0 ? `Expired ${Math.abs(daysLeft)} days ago` : `${daysLeft} days left`;
+  return { state, label, daysLeft };
+}
+
 export function humanDue(s: ItemStatus, stored: boolean): string {
   if (stored && s.reason === 'miles') return 'Paused (in storage)';
   if (s.state === 'good') {

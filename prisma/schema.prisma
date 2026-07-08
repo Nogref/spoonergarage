@@ -32,6 +32,7 @@ model Vehicle {
   color         String?
   plate         String?
   vin           String?
+  engine        String?
   photoUrl      String?
   status        String   @default("active") // active | in_storage | retired
   avgMilesPerYear Int    @default(6000)
