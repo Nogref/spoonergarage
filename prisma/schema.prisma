@@ -1,0 +1,192 @@
+// Spooner Garage — data model (SQLite)
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  name          String
+  role          String   @default("FAMILY") // ADMIN | FAMILY | VIEWER
+  // reminder channel prefs
+  wantsEmail    Boolean  @default(true)
+  wantsPush     Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  serviceLogs   ServiceLog[]
+  documents     Document[]
+}
+
+model Vehicle {
+  id            String   @id @default(cuid())
+  name          String
+  year          Int?
+  make          String?
+  model         String?
+  trim          String?
+  color         String?
+  plate         String?
+  vin           String?
+  photoUrl      String?
+  status        String   @default("active") // active | in_storage | retired
+  avgMilesPerYear Int    @default(6000)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  odometer      OdometerReading[]
+  serviceItems  ServiceItem[]
+  serviceLogs   ServiceLog[]
+  documents     Document[]
+  storage       StoragePeriod[]
+  compliance    Compliance[]
+  tires         Tire[]
+  fuelLogs      FuelLog[]
+  reminders     Reminder[]
+}
+
+model OdometerReading {
+  id          String   @id @default(cuid())
+  vehicleId   String
+  vehicle     Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  miles       Int
+  readingDate DateTime @default(now())
+  source      String   @default("manual") // manual | photo | anchor
+  note        String?
+  createdAt   DateTime @default(now())
+
+  @@index([vehicleId, readingDate])
+}
+
+// A recurring maintenance definition (oil, tires, brakes, etc.)
+model ServiceItem {
+  id             String   @id @default(cuid())
+  vehicleId      String
+  vehicle        Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  type           String   // "Oil change", "Tire rotation", ...
+  category       String   @default("maintenance") // maintenance | tires | compliance
+  intervalMiles  Int?     // null = time-only
+  intervalMonths Int?     // null = mileage-only
+  soonMiles      Int?     // override of global soon window
+  soonDays       Int?
+  lastDoneMiles  Int?
+  lastDoneDate   DateTime?
+  active         Boolean  @default(true)
+  sortOrder      Int      @default(0)
+
+  logs           ServiceLog[]
+  reminders      Reminder[]
+
+  @@index([vehicleId])
+}
+
+// A performed service / repair (history entry)
+model ServiceLog {
+  id             String   @id @default(cuid())
+  vehicleId      String
+  vehicle        Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  serviceItemId  String?
+  serviceItem    ServiceItem? @relation(fields: [serviceItemId], references: [id], onDelete: SetNull)
+  date           DateTime @default(now())
+  odometer       Int?
+  description    String
+  cost           Float?
+  vendor         String?
+  createdById    String?
+  createdBy      User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime @default(now())
+
+  documents      Document[]
+
+  @@index([vehicleId, date])
+}
+
+model Document {
+  id            String   @id @default(cuid())
+  vehicleId     String
+  vehicle       Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  serviceLogId  String?
+  serviceLog    ServiceLog? @relation(fields: [serviceLogId], references: [id], onDelete: SetNull)
+  category      String   @default("receipt") // receipt | manual | registration | insurance | inspection | photo | other
+  filename      String
+  storedPath    String
+  mime          String
+  size          Int
+  uploadedById  String?
+  uploadedBy    User?    @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  uploadedAt    DateTime @default(now())
+
+  @@index([vehicleId, category])
+}
+
+model StoragePeriod {
+  id            String   @id @default(cuid())
+  vehicleId     String
+  vehicle       Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  startDate     DateTime @default(now())
+  endDate       DateTime?
+  prepChecklist String?  // JSON array of {label, done}
+  wakeChecklist String?  // JSON array of {label, done}
+  notes         String?
+
+  @@index([vehicleId])
+}
+
+model Compliance {
+  id            String   @id @default(cuid())
+  vehicleId     String
+  vehicle       Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  type          String   // registration | insurance | inspection
+  provider      String?
+  policyNumber  String?
+  expiresOn     DateTime
+  reminderDays  Int      @default(30)
+
+  @@index([vehicleId, type])
+}
+
+model Tire {
+  id             String   @id @default(cuid())
+  vehicleId      String
+  vehicle        Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  label          String   @default("Set")
+  installDate    DateTime?
+  installMiles   Int?
+  rotationMiles  Int?
+  pressureFront  Int?
+  pressureRear   Int?
+  dotDate        String?  // e.g. "2419" week/year, or ISO date
+  notes          String?
+}
+
+model FuelLog {
+  id          String   @id @default(cuid())
+  vehicleId   String
+  vehicle     Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  date        DateTime @default(now())
+  odometer    Int?
+  gallons     Float
+  totalCost   Float?
+
+  @@index([vehicleId, date])
+}
+
+// Tracks what reminders were sent, to de-duplicate / audit
+model Reminder {
+  id            String   @id @default(cuid())
+  vehicleId     String
+  vehicle       Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  serviceItemId String?
+  serviceItem   ServiceItem? @relation(fields: [serviceItemId], references: [id], onDelete: Cascade)
+  refKey        String   // stable key: e.g. "item:<id>" or "compliance:<id>"
+  kind          String   // miles | date
+  state         String   // soon | overdue
+  lastSentAt    DateTime @default(now())
+
+  @@unique([refKey, state])
+  @@index([vehicleId])
+}

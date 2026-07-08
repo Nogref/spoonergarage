@@ -1,0 +1,16 @@
+node_modules
+.next
+/out
+.env
+.env.local
+*.log
+/data
+/public/uploads/*
+!/public/uploads/.gitkeep
+prisma/dev.db
+prisma/dev.db-journal
+.DS_Store
+
+/dist
+shot*.mjs
+itest.mjs
