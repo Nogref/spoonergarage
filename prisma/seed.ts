@@ -9,8 +9,10 @@ type ItemSeed = {
   category?: string;
   intervalMiles?: number | null;
   intervalMonths?: number | null;
+  intervalHours?: number | null;
   // how far "into" the interval we are, to create a desired status
   lastDoneMiles?: number | null;
+  lastDoneHours?: number | null;
   lastDoneMonthsAgo?: number;
 };
 
@@ -27,6 +29,10 @@ async function addVehicle(v: {
   sortOrder: number;
   items: ItemSeed[];
   stored?: boolean;
+  isRv?: boolean;
+  generatorHours?: number;
+  winterizeMonth?: number;
+  dewinterizeMonth?: number;
 }) {
   const vehicle = await prisma.vehicle.create({
     data: {
@@ -38,6 +44,10 @@ async function addVehicle(v: {
       color: v.color,
       status: v.status ?? 'active',
       avgMilesPerYear: v.avgMilesPerYear ?? 6000,
+      isRv: v.isRv ?? false,
+      generatorHours: v.generatorHours ?? null,
+      winterizeMonth: v.winterizeMonth ?? null,
+      dewinterizeMonth: v.dewinterizeMonth ?? null,
       sortOrder: v.sortOrder,
     },
   });
@@ -57,7 +67,9 @@ async function addVehicle(v: {
         category: it.category ?? 'maintenance',
         intervalMiles: it.intervalMiles ?? null,
         intervalMonths: it.intervalMonths ?? null,
+        intervalHours: it.intervalHours ?? null,
         lastDoneMiles: it.lastDoneMiles ?? null,
+        lastDoneHours: it.lastDoneHours ?? null,
         lastDoneDate: it.lastDoneMonthsAgo != null ? subMonths(now, it.lastDoneMonthsAgo) : null,
         sortOrder: i++,
       },
@@ -134,9 +146,12 @@ async function main() {
   await addVehicle({
     name: 'Winnebago Sunstar', year: 2017, make: 'Winnebago', model: 'Sunstar LX', trim: '30T', color: 'Silver',
     status: 'in_storage', stored: true, avgMilesPerYear: 3000, currentMiles: 41200, sortOrder: 3,
+    isRv: true, generatorHours: 428, winterizeMonth: 10, dewinterizeMonth: 4,
     items: [
       { type: 'Oil change', intervalMiles: 5000, intervalMonths: 12, lastDoneMiles: 39800, lastDoneMonthsAgo: 8 },
-      { type: 'Generator oil (Onan)', intervalMonths: 12, lastDoneMonthsAgo: 13 }, // overdue by time even in storage
+      { type: 'Generator oil (Onan)', category: 'rv', intervalHours: 150, intervalMonths: 12, lastDoneHours: 290, lastDoneMonthsAgo: 13 }, // overdue: 138 hrs run since, and 13mo
+      { type: 'Fresh water tank sanitize', category: 'rv', intervalMonths: 6, lastDoneMonthsAgo: 7 }, // due
+      { type: 'Roof & seals inspection', category: 'rv', intervalMonths: 6, lastDoneMonthsAgo: 4 },
       { type: 'Chassis lube', intervalMiles: 6000, intervalMonths: 12, lastDoneMiles: 38000, lastDoneMonthsAgo: 9 },
     ],
   });
@@ -145,6 +160,7 @@ async function main() {
   await addVehicle({
     name: 'Cadillac DeVille', year: 1965, make: 'Cadillac', model: 'DeVille', color: 'Black',
     status: 'in_storage', stored: true, avgMilesPerYear: 400, currentMiles: 78500, sortOrder: 4,
+    winterizeMonth: 11, dewinterizeMonth: 4,
     items: [
       { type: 'Oil change', intervalMiles: 3000, intervalMonths: 12, lastDoneMiles: 78200, lastDoneMonthsAgo: 7 },
       { type: 'Grease / lube', intervalMonths: 12, lastDoneMonthsAgo: 7 },

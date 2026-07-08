@@ -36,6 +36,10 @@ model Vehicle {
   photoUrl      String?
   status        String   @default("active") // active | in_storage | retired
   avgMilesPerYear Int    @default(6000)
+  isRv          Boolean  @default(false)
+  generatorHours Int?
+  winterizeMonth   Int?   // 1-12: remind to winterize as this month approaches
+  dewinterizeMonth Int?   // 1-12: remind to de-winterize as this month approaches
   sortOrder     Int      @default(0)
   createdAt     DateTime @default(now())
 
@@ -69,12 +73,15 @@ model ServiceItem {
   vehicleId      String
   vehicle        Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
   type           String   // "Oil change", "Tire rotation", ...
-  category       String   @default("maintenance") // maintenance | tires | compliance
+  category       String   @default("maintenance") // maintenance | tires | compliance | rv
   intervalMiles  Int?     // null = time-only
   intervalMonths Int?     // null = mileage-only
+  intervalHours  Int?     // run-hours (e.g. generator); null = not hours-based
   soonMiles      Int?     // override of global soon window
   soonDays       Int?
+  soonHours      Int?
   lastDoneMiles  Int?
+  lastDoneHours  Int?
   lastDoneDate   DateTime?
   active         Boolean  @default(true)
   sortOrder      Int      @default(0)

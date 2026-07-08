@@ -29,7 +29,7 @@ export async function collectNotices(): Promise<Notice[]> {
     const { miles } = estimateMiles(v, v.odometer[0]);
 
     for (const it of v.serviceItems) {
-      const s = itemStatus(it, miles, stored);
+      const s = itemStatus(it, miles, stored, new Date(), v.generatorHours);
       if (s.state === 'soon' || s.state === 'overdue') {
         notices.push({
           vehicle: v.name,
@@ -57,8 +57,40 @@ export async function collectNotices(): Promise<Notice[]> {
         });
       }
     }
+
+    // Seasonal winterize / de-winterize (fires ~3 weeks before the target month)
+    for (const season of ['winterize', 'dewinterize'] as const) {
+      const month = season === 'winterize' ? v.winterizeMonth : v.dewinterizeMonth;
+      if (!month) continue;
+      // winterize when still active; de-winterize when in storage
+      if (season === 'winterize' && v.status === 'in_storage') continue;
+      if (season === 'dewinterize' && v.status !== 'in_storage') continue;
+      const t = nextMonthStart(month);
+      if (t.days <= 21) {
+        notices.push({
+          vehicle: v.name,
+          vehicleId: v.id,
+          title: season === 'winterize' ? `Time to winterize ${v.name}` : `Time to de-winterize ${v.name}`,
+          detail: t.days <= 0 ? `${t.monthName} is here` : `${t.monthName} in ${t.days} days`,
+          state: 'soon',
+          refKey: `season:${season}:${v.id}:${t.year}`,
+          kind: 'date',
+        });
+      }
+    }
   }
   return notices;
+}
+
+function nextMonthStart(month: number): { days: number; year: number; monthName: string } {
+  const today = new Date();
+  let target = new Date(today.getFullYear(), month - 1, 1);
+  if (differenceInCalendarDays(target, today) < -14) target = new Date(today.getFullYear() + 1, month - 1, 1);
+  return {
+    days: differenceInCalendarDays(target, today),
+    year: target.getFullYear(),
+    monthName: target.toLocaleString('en-US', { month: 'long' }),
+  };
 }
 
 async function filterNew(notices: Notice[]): Promise<Notice[]> {

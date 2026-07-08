@@ -21,6 +21,9 @@ export async function createVehicle(formData: FormData) {
       vin: String(formData.get('vin') || '').trim().toUpperCase() || null,
       engine: String(formData.get('engine') || '') || null,
       avgMilesPerYear: formData.get('avg') ? parseInt(String(formData.get('avg')), 10) || 6000 : 6000,
+      isRv: formData.get('isRv') === 'on',
+      winterizeMonth: formData.get('winterizeMonth') ? parseInt(String(formData.get('winterizeMonth')), 10) || null : null,
+      dewinterizeMonth: formData.get('dewinterizeMonth') ? parseInt(String(formData.get('dewinterizeMonth')), 10) || null : null,
       sortOrder: count + 1,
     },
   });

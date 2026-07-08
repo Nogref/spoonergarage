@@ -5,6 +5,7 @@ export type VehicleState = 'good' | 'soon' | 'overdue' | 'stored';
 
 const GLOBAL_SOON_MILES = Number(process.env.REMINDER_SOON_MILES ?? 500);
 const GLOBAL_SOON_DAYS = Number(process.env.REMINDER_SOON_DAYS ?? 30);
+const GLOBAL_SOON_HOURS = Number(process.env.REMINDER_SOON_HOURS ?? 25);
 
 export interface OdoLike {
   miles: number;
@@ -22,9 +23,12 @@ export interface ItemLike {
   category: string;
   intervalMiles: number | null;
   intervalMonths: number | null;
+  intervalHours: number | null;
   soonMiles: number | null;
   soonDays: number | null;
+  soonHours: number | null;
   lastDoneMiles: number | null;
+  lastDoneHours: number | null;
   lastDoneDate: Date | null;
   active: boolean;
 }
@@ -47,11 +51,14 @@ export interface ItemStatus {
   state: DueState;
   milesLeft: number | null; // miles until due (negative = over)
   daysLeft: number | null; // days until due (negative = over)
-  reason: 'miles' | 'date' | null; // which threshold is driving the status
+  hoursLeft: number | null; // run-hours until due (negative = over)
+  reason: 'miles' | 'date' | 'hours' | null; // which threshold is driving the status
   milesProgress: number | null; // 0..1 through the mileage interval
   daysProgress: number | null;
+  hoursProgress: number | null;
   nextDueMiles: number | null;
   nextDueDate: Date | null;
+  nextDueHours: number | null;
 }
 
 /**
@@ -59,9 +66,16 @@ export interface ItemStatus {
  * `currentMiles` is the estimated current odometer; may be null if unknown.
  * If the vehicle is in storage, mileage is ignored (only date drives status).
  */
-export function itemStatus(item: ItemLike, currentMiles: number | null, vehicleStored: boolean, now = new Date()): ItemStatus {
+export function itemStatus(
+  item: ItemLike,
+  currentMiles: number | null,
+  vehicleStored: boolean,
+  now = new Date(),
+  currentHours: number | null = null,
+): ItemStatus {
   const soonMiles = item.soonMiles ?? GLOBAL_SOON_MILES;
   const soonDays = item.soonDays ?? GLOBAL_SOON_DAYS;
+  const soonHours = item.soonHours ?? GLOBAL_SOON_HOURS;
 
   let milesLeft: number | null = null;
   let nextDueMiles: number | null = null;
@@ -71,6 +85,16 @@ export function itemStatus(item: ItemLike, currentMiles: number | null, vehicleS
     milesLeft = nextDueMiles - currentMiles;
     const used = currentMiles - item.lastDoneMiles;
     milesProgress = Math.min(1, Math.max(0, used / item.intervalMiles));
+  }
+
+  let hoursLeft: number | null = null;
+  let nextDueHours: number | null = null;
+  let hoursProgress: number | null = null;
+  if (item.intervalHours && currentHours !== null && item.lastDoneHours !== null) {
+    nextDueHours = item.lastDoneHours + item.intervalHours;
+    hoursLeft = nextDueHours - currentHours;
+    const usedH = currentHours - item.lastDoneHours;
+    hoursProgress = Math.min(1, Math.max(0, usedH / item.intervalHours));
   }
 
   let daysLeft: number | null = null;
@@ -89,12 +113,14 @@ export function itemStatus(item: ItemLike, currentMiles: number | null, vehicleS
     milesLeft === null ? null : milesLeft <= 0 ? 'overdue' : milesLeft <= soonMiles ? 'soon' : 'good';
   const dateState: DueState | null =
     daysLeft === null ? null : daysLeft <= 0 ? 'overdue' : daysLeft <= soonDays ? 'soon' : 'good';
+  const hoursState: DueState | null =
+    hoursLeft === null ? null : hoursLeft <= 0 ? 'overdue' : hoursLeft <= soonHours ? 'soon' : 'good';
 
   // Whichever is worse wins; track which threshold drove it
   const rank: Record<DueState, number> = { good: 0, soon: 1, overdue: 2 };
   let state: DueState = 'good';
-  let reason: 'miles' | 'date' | null = null;
-  for (const [branch, s] of [['miles', milesState], ['date', dateState]] as const) {
+  let reason: 'miles' | 'date' | 'hours' | null = null;
+  for (const [branch, s] of [['miles', milesState], ['date', dateState], ['hours', hoursState]] as const) {
     if (s && rank[s] >= rank[state]) {
       if (s !== 'good' || reason === null) {
         state = s;
@@ -104,7 +130,7 @@ export function itemStatus(item: ItemLike, currentMiles: number | null, vehicleS
   }
   if (state === 'good') reason = null;
 
-  return { state, milesLeft, daysLeft, reason, milesProgress, daysProgress, nextDueMiles, nextDueDate };
+  return { state, milesLeft, daysLeft, hoursLeft, reason, milesProgress, daysProgress, hoursProgress, nextDueMiles, nextDueDate, nextDueHours };
 }
 
 /** Roll individual item states up to an overall vehicle state. */
@@ -128,16 +154,18 @@ export function complianceStatus(expiresOn: Date, reminderDays: number, now = ne
 export function humanDue(s: ItemStatus, stored: boolean): string {
   if (stored && s.reason === 'miles') return 'Paused (in storage)';
   if (s.state === 'good') {
-    if (s.milesLeft !== null && s.daysLeft !== null) {
-      return `${s.milesLeft.toLocaleString()} mi or ${s.daysLeft} days left`;
-    }
-    if (s.milesLeft !== null) return `${s.milesLeft.toLocaleString()} mi left`;
-    if (s.daysLeft !== null) return `${s.daysLeft} days left`;
-    return 'On track';
+    const bits: string[] = [];
+    if (s.milesLeft !== null) bits.push(`${s.milesLeft.toLocaleString()} mi`);
+    if (s.hoursLeft !== null) bits.push(`${s.hoursLeft.toLocaleString()} hrs`);
+    if (s.daysLeft !== null) bits.push(`${s.daysLeft} days`);
+    return bits.length ? `${bits.join(' or ')} left` : 'On track';
   }
   const parts: string[] = [];
   if (s.reason === 'miles' && s.milesLeft !== null) {
     parts.push(s.milesLeft <= 0 ? `${Math.abs(s.milesLeft).toLocaleString()} mi over` : `${s.milesLeft.toLocaleString()} mi left`);
+  }
+  if (s.reason === 'hours' && s.hoursLeft !== null) {
+    parts.push(s.hoursLeft <= 0 ? `${Math.abs(s.hoursLeft).toLocaleString()} hrs over` : `${s.hoursLeft.toLocaleString()} hrs left`);
   }
   if (s.reason === 'date' && s.daysLeft !== null) {
     parts.push(s.daysLeft <= 0 ? `${Math.abs(s.daysLeft)} days over` : `${s.daysLeft} days left`);

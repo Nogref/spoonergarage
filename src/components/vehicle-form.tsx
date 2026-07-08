@@ -13,7 +13,12 @@ type Initial = {
   color?: string | null;
   engine?: string | null;
   avgMilesPerYear?: number | null;
+  isRv?: boolean | null;
+  winterizeMonth?: number | null;
+  dewinterizeMonth?: number | null;
 };
+
+const MONTHS = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 export function VehicleForm({
   action,
@@ -38,8 +43,11 @@ export function VehicleForm({
     avg: (initial.avgMilesPerYear ?? 6000).toString(),
     oilMiles: '5000',
     oilMonths: '12',
+    isRv: initial.isRv ?? false,
+    winterizeMonth: initial.winterizeMonth?.toString() ?? '',
+    dewinterizeMonth: initial.dewinterizeMonth?.toString() ?? '',
   });
-  const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
+  const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.value });
 
   const [decoding, setDecoding] = useState(false);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -110,6 +118,35 @@ export function VehicleForm({
             <div><label className="label">…or (months)</label><input name="oilMonths" inputMode="numeric" value={v.oilMonths} onChange={set('oilMonths')} className="input" /></div>
           </>
         )}
+      </div>
+
+      {/* RV & seasonal */}
+      <div className="rounded-xl border border-white/5 bg-ink-900 p-3">
+        <label className="flex items-center gap-2.5 text-sm font-medium text-slate-200">
+          <input
+            type="checkbox"
+            name="isRv"
+            checked={v.isRv}
+            onChange={(e) => setV({ ...v, isRv: e.target.checked })}
+            className="h-4 w-4 accent-amber"
+          />
+          This is an RV / motorhome
+        </label>
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <div>
+            <label className="label">Winterize by</label>
+            <select name="winterizeMonth" value={v.winterizeMonth} onChange={set('winterizeMonth')} className="input">
+              {MONTHS.map((mo, i) => <option key={i} value={i === 0 ? '' : i}>{mo || '— none —'}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="label">De-winterize by</label>
+            <select name="dewinterizeMonth" value={v.dewinterizeMonth} onChange={set('dewinterizeMonth')} className="input">
+              {MONTHS.map((mo, i) => <option key={i} value={i === 0 ? '' : i}>{mo || '— none —'}</option>)}
+            </select>
+          </div>
+        </div>
+        <p className="mt-2 text-xs text-slate-500">Set months to get seasonal winterize / de-winterize reminders (great for the RV and the classic).</p>
       </div>
 
       <button className="btn-primary btn-lg w-full">{submitLabel}</button>

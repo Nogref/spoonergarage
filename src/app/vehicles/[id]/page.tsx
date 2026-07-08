@@ -10,6 +10,9 @@ import { AddDocumentButton, AttachReceiptButton } from '@/components/document-up
 import { DocumentGrid } from '@/components/document-grid';
 import { ScheduleManager } from '@/components/schedule-manager';
 import { ComplianceManager } from '@/components/compliance-manager';
+import { VehiclePhotoButton } from '@/components/vehicle-photo';
+import { RvSystems } from '@/components/rv-systems';
+import { RecallCheck } from '@/components/recall-check';
 import { getCurrentUser, canEdit as canEditUser } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -42,13 +45,23 @@ export default async function VehiclePage({ params }: { params: { id: string } }
 
       {/* Header */}
       <section className="card overflow-hidden">
-        <div className="relative h-36 bg-gradient-to-br from-ink-800 to-ink-900">
-          <div className="absolute left-5 top-4"><StatusPill state={state} /></div>
-          {editable && (
-            <Link href={`/vehicles/${vehicle.id}/edit`} className="btn-ghost absolute right-4 top-4 !px-2.5 !py-2" title="Edit vehicle">
-              <Pencil className="h-4 w-4" />
-            </Link>
+        <div className="relative h-44 bg-gradient-to-br from-ink-800 to-ink-900">
+          {vehicle.photoUrl && (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={vehicle.photoUrl} alt={vehicle.name} className="absolute inset-0 h-full w-full object-cover" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-black/10" />
+            </>
           )}
+          <div className="absolute left-5 top-4"><StatusPill state={state} /></div>
+          <div className="absolute right-4 top-4 flex items-center gap-2">
+            {editable && <VehiclePhotoButton vehicleId={vehicle.id} hasPhoto={!!vehicle.photoUrl} />}
+            {editable && (
+              <Link href={`/vehicles/${vehicle.id}/edit`} className="btn-ghost !bg-black/50 !px-2.5 !py-2 backdrop-blur" title="Edit vehicle">
+                <Pencil className="h-4 w-4" />
+              </Link>
+            )}
+          </div>
           <div className="absolute bottom-4 left-5 right-5">
             <h1 className="text-2xl font-extrabold text-white">{vehicle.name}</h1>
             <p className="text-sm text-slate-400">
@@ -94,13 +107,18 @@ export default async function VehiclePage({ params }: { params: { id: string } }
           {editable && (
             <ScheduleManager
               vehicleId={vehicle.id}
-              items={vehicle.serviceItems.map((i) => ({ id: i.id, type: i.type, intervalMiles: i.intervalMiles, intervalMonths: i.intervalMonths }))}
+              items={vehicle.serviceItems.map((i) => ({ id: i.id, type: i.type, intervalMiles: i.intervalMiles, intervalMonths: i.intervalMonths, intervalHours: i.intervalHours }))}
             />
           )}
         </div>
         <div className="flex flex-col divide-y divide-white/5">
           {items.map(({ item, status, label }) => {
-            const prog = status.milesProgress ?? status.daysProgress ?? null;
+            const prog = status.milesProgress ?? status.hoursProgress ?? status.daysProgress ?? null;
+            const every = [
+              item.intervalMiles ? `${fmtMiles(item.intervalMiles)} mi` : null,
+              item.intervalHours ? `${item.intervalHours} hrs` : null,
+              item.intervalMonths ? `${item.intervalMonths} mo` : null,
+            ].filter(Boolean).join(' or ');
             return (
               <div key={item.id} className="flex items-center gap-4 py-3">
                 <ProgressRing value={prog} state={status.state} size={52} stroke={5}
@@ -112,9 +130,7 @@ export default async function VehiclePage({ params }: { params: { id: string } }
                   </div>
                   <div className="mt-0.5 text-sm text-slate-400">
                     {label}
-                    <span className="text-slate-600"> · every {item.intervalMiles ? `${fmtMiles(item.intervalMiles)} mi` : ''}
-                    {item.intervalMiles && item.intervalMonths ? ' or ' : ''}
-                    {item.intervalMonths ? `${item.intervalMonths} mo` : ''}</span>
+                    {every && <span className="text-slate-600"> · every {every}</span>}
                   </div>
                 </div>
               </div>
@@ -124,12 +140,22 @@ export default async function VehiclePage({ params }: { params: { id: string } }
         </div>
       </section>
 
+      {/* RV systems */}
+      <RvSystems
+        vehicleId={vehicle.id}
+        isRv={vehicle.isRv}
+        generatorHours={vehicle.generatorHours}
+        hasRvItems={vehicle.serviceItems.some((i) => i.category === 'rv' || i.intervalHours)}
+        editable={editable}
+      />
+
       {/* Registration / insurance / inspection */}
-      {editable ? (
-        <ComplianceManager vehicleId={vehicle.id} rows={complianceRows} />
-      ) : complianceRows.length > 0 ? (
+      {editable || complianceRows.length > 0 ? (
         <ComplianceManager vehicleId={vehicle.id} rows={complianceRows} />
       ) : null}
+
+      {/* Safety recalls */}
+      {(vehicle.make && vehicle.model && vehicle.year) ? <RecallCheck vehicleId={vehicle.id} /> : null}
 
       {/* History */}
       <section className="card p-5">

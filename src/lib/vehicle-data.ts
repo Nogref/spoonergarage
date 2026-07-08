@@ -37,7 +37,7 @@ export async function getFleet(): Promise<FleetVehicle[]> {
     const { miles, estimated } = estimateMiles(v, latest);
     const stored = v.status === 'in_storage';
 
-    const statuses = v.serviceItems.map((it) => ({ it, s: itemStatus(it, miles, stored) }));
+    const statuses = v.serviceItems.map((it) => ({ it, s: itemStatus(it, miles, stored, new Date(), v.generatorHours) }));
     const compAttention = v.compliance
       .map((c) => ({ c, cs: complianceStatus(c.expiresOn, c.reminderDays) }))
       .filter((x) => x.cs.state !== 'good')
@@ -99,7 +99,7 @@ export async function getVehicleDetail(id: string) {
   const stored = v.status === 'in_storage';
 
   const items = v.serviceItems.map((it) => {
-    const s = itemStatus(it, miles, stored);
+    const s = itemStatus(it, miles, stored, new Date(), v.generatorHours);
     return { item: it, status: s, label: humanDue(s, stored) };
   });
   const compliance = v.compliance

@@ -53,9 +53,14 @@ export async function logService(vehicleId: string, formData: FormData) {
 
   // Reset the item's clock so next-due recomputes from this service.
   if (item) {
+    let lastDoneHours = item.lastDoneHours;
+    if (item.intervalHours) {
+      const veh = await prisma.vehicle.findUnique({ where: { id: vehicleId }, select: { generatorHours: true } });
+      lastDoneHours = veh?.generatorHours ?? item.lastDoneHours;
+    }
     await prisma.serviceItem.update({
       where: { id: item.id },
-      data: { lastDoneDate: date, lastDoneMiles: odometer ?? item.lastDoneMiles },
+      data: { lastDoneDate: date, lastDoneMiles: odometer ?? item.lastDoneMiles, lastDoneHours },
     });
     // Clear any sent reminders for this item so it can re-notify next cycle.
     await prisma.reminder.deleteMany({ where: { serviceItemId: item.id } });
@@ -119,6 +124,9 @@ export async function updateVehicle(vehicleId: string, formData: FormData) {
       vin: String(formData.get('vin') || '').trim().toUpperCase() || null,
       engine: String(formData.get('engine') || '') || null,
       avgMilesPerYear: formData.get('avg') ? parseInt(String(formData.get('avg')), 10) || 6000 : 6000,
+      isRv: formData.get('isRv') === 'on',
+      winterizeMonth: intOrNull(formData, 'winterizeMonth'),
+      dewinterizeMonth: intOrNull(formData, 'dewinterizeMonth'),
     },
   });
   revalidatePath(`/vehicles/${vehicleId}`);
@@ -150,17 +158,21 @@ export async function addServiceItem(vehicleId: string, formData: FormData) {
   if (!type) return;
   const intervalMiles = intOrNull(formData, 'intervalMiles');
   const intervalMonths = intOrNull(formData, 'intervalMonths');
+  const intervalHours = intOrNull(formData, 'intervalHours');
+  const veh = await prisma.vehicle.findUnique({ where: { id: vehicleId }, select: { generatorHours: true } });
   const latest = await prisma.odometerReading.findFirst({ where: { vehicleId }, orderBy: { readingDate: 'desc' } });
   const count = await prisma.serviceItem.count({ where: { vehicleId } });
   await prisma.serviceItem.create({
     data: {
       vehicleId,
       type,
-      category: /tire/i.test(type) ? 'tires' : 'maintenance',
+      category: intervalHours ? 'rv' : /tire/i.test(type) ? 'tires' : 'maintenance',
       intervalMiles,
       intervalMonths,
+      intervalHours,
       lastDoneDate: new Date(),
       lastDoneMiles: latest?.miles ?? null,
+      lastDoneHours: intervalHours ? veh?.generatorHours ?? null : null,
       sortOrder: count,
     },
   });
@@ -177,8 +189,52 @@ export async function updateServiceItem(vehicleId: string, itemId: string, formD
       ...(type ? { type } : {}),
       intervalMiles: intOrNull(formData, 'intervalMiles'),
       intervalMonths: intOrNull(formData, 'intervalMonths'),
+      intervalHours: intOrNull(formData, 'intervalHours'),
     },
   });
+  revalidatePath(`/vehicles/${vehicleId}`);
+  revalidatePath('/');
+}
+
+export async function updateGeneratorHours(vehicleId: string, formData: FormData) {
+  await assertCanEdit();
+  const hours = intOrNull(formData, 'hours');
+  if (hours === null) return;
+  await prisma.vehicle.update({ where: { id: vehicleId }, data: { generatorHours: hours } });
+  revalidatePath(`/vehicles/${vehicleId}`);
+  revalidatePath('/');
+}
+
+const RV_DEFAULTS: { type: string; intervalHours?: number; intervalMonths?: number }[] = [
+  { type: 'Generator oil (Onan)', intervalHours: 150, intervalMonths: 12 },
+  { type: 'Generator air filter', intervalHours: 300, intervalMonths: 24 },
+  { type: 'Propane system leak check', intervalMonths: 12 },
+  { type: 'Fresh water tank sanitize', intervalMonths: 6 },
+  { type: 'Water heater anode rod', intervalMonths: 12 },
+  { type: 'Roof & seals inspection', intervalMonths: 6 },
+  { type: 'Wheel bearing repack', intervalMonths: 24 },
+];
+
+export async function addRvDefaults(vehicleId: string) {
+  await assertCanEdit();
+  await prisma.vehicle.update({ where: { id: vehicleId }, data: { isRv: true } });
+  const existing = await prisma.serviceItem.findMany({ where: { vehicleId }, select: { type: true } });
+  const have = new Set(existing.map((e) => e.type.toLowerCase()));
+  let sort = await prisma.serviceItem.count({ where: { vehicleId } });
+  for (const d of RV_DEFAULTS) {
+    if (have.has(d.type.toLowerCase())) continue;
+    await prisma.serviceItem.create({
+      data: {
+        vehicleId,
+        type: d.type,
+        category: 'rv',
+        intervalHours: d.intervalHours ?? null,
+        intervalMonths: d.intervalMonths ?? null,
+        lastDoneDate: new Date(),
+        sortOrder: sort++,
+      },
+    });
+  }
   revalidatePath(`/vehicles/${vehicleId}`);
   revalidatePath('/');
 }

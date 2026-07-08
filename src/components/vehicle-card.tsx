@@ -20,11 +20,21 @@ export function VehicleCard({ v }: { v: FleetVehicle }) {
     >
       {/* Photo / glyph header */}
       <div className="relative h-32 w-full overflow-hidden bg-gradient-to-br from-ink-800 to-ink-900">
-        <div
-          className="absolute inset-0 opacity-40"
-          style={{ background: `radial-gradient(120px 80px at 80% 20%, ${m.ring}22, transparent 70%)` }}
-        />
-        <Car className="absolute right-4 top-1/2 h-20 w-20 -translate-y-1/2 text-white/10" strokeWidth={1} />
+        {v.photoUrl ? (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={v.photoUrl} alt={v.name} className="absolute inset-0 h-full w-full object-cover" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+          </>
+        ) : (
+          <>
+            <div
+              className="absolute inset-0 opacity-40"
+              style={{ background: `radial-gradient(120px 80px at 80% 20%, ${m.ring}22, transparent 70%)` }}
+            />
+            <Car className="absolute right-4 top-1/2 h-20 w-20 -translate-y-1/2 text-white/10" strokeWidth={1} />
+          </>
+        )}
         <div className="absolute left-4 top-4">
           <StatusPill state={v.state} />
         </div>
