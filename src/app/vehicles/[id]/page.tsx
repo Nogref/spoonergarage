@@ -13,6 +13,8 @@ import { ComplianceManager } from '@/components/compliance-manager';
 import { VehiclePhotoButton } from '@/components/vehicle-photo';
 import { RvSystems } from '@/components/rv-systems';
 import { RecallCheck } from '@/components/recall-check';
+import { FuelCosts } from '@/components/fuel-costs';
+import { getVehicleCosts } from '@/lib/costs';
 import { getCurrentUser, canEdit as canEditUser } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +27,7 @@ export default async function VehiclePage({ params }: { params: { id: string } }
   const itemChoices = vehicle.serviceItems.map((i) => ({ id: i.id, type: i.type }));
   const user = await getCurrentUser();
   const editable = canEditUser(user);
+  const costs = await getVehicleCosts(vehicle.id);
   const complianceRows = compliance.map((c) => ({
     id: c.record.id,
     type: c.record.type,
@@ -148,6 +151,9 @@ export default async function VehiclePage({ params }: { params: { id: string } }
         hasRvItems={vehicle.serviceItems.some((i) => i.category === 'rv' || i.intervalHours)}
         editable={editable}
       />
+
+      {/* Fuel & costs */}
+      <FuelCosts vehicleId={vehicle.id} costs={costs} editable={editable} />
 
       {/* Registration / insurance / inspection */}
       {editable || complianceRows.length > 0 ? (

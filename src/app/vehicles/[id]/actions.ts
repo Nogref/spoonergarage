@@ -246,6 +246,29 @@ export async function deleteServiceItem(vehicleId: string, itemId: string) {
   revalidatePath('/');
 }
 
+// ---- Fuel log ----
+export async function addFuelLog(vehicleId: string, formData: FormData) {
+  await assertCanEdit();
+  const gallons = parseFloat(String(formData.get('gallons') || '').replace(/[^0-9.]/g, ''));
+  if (!Number.isFinite(gallons) || gallons <= 0) return;
+  const odoRaw = String(formData.get('odometer') || '').replace(/[^0-9]/g, '');
+  const odometer = odoRaw ? parseInt(odoRaw, 10) : null;
+  const costRaw = String(formData.get('totalCost') || '').replace(/[^0-9.]/g, '');
+  const totalCost = costRaw ? parseFloat(costRaw) : null;
+  const dateStr = String(formData.get('date') || '');
+  const date = dateStr ? new Date(dateStr) : new Date();
+  await prisma.fuelLog.create({ data: { vehicleId, gallons, odometer, totalCost, date } });
+  if (odometer) await prisma.odometerReading.create({ data: { vehicleId, miles: odometer, readingDate: date, source: 'manual', note: 'from fuel log' } });
+  revalidatePath(`/vehicles/${vehicleId}`);
+  revalidatePath('/');
+}
+
+export async function deleteFuelLog(vehicleId: string, id: string) {
+  await assertCanEdit();
+  await prisma.fuelLog.delete({ where: { id } }).catch(() => {});
+  revalidatePath(`/vehicles/${vehicleId}`);
+}
+
 // ---- Registration / insurance / inspection ----
 
 export async function saveCompliance(vehicleId: string, complianceId: string | null, formData: FormData) {

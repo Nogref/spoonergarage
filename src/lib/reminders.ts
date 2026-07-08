@@ -111,14 +111,20 @@ async function recordSent(notices: Notice[]) {
 
 async function sendEmail(subject: string, text: string) {
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, REMINDER_EMAILS } = process.env;
-  if (!SMTP_HOST || !REMINDER_EMAILS) return;
+  if (!SMTP_HOST) return;
+  // Recipients = explicit REMINDER_EMAILS + any family member who opted into email.
+  const envEmails = (REMINDER_EMAILS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const users = await prisma.user.findMany({ where: { wantsEmail: true }, select: { email: true } });
+  const userEmails = users.map((u) => u.email).filter((e) => e && /@/.test(e) && !e.endsWith('@spooner.local') && !e.endsWith('@pocket-id'));
+  const recipients = Array.from(new Set([...envEmails, ...userEmails]));
+  if (recipients.length === 0) return;
   const transport = nodemailer.createTransport({
     host: SMTP_HOST,
     port: Number(SMTP_PORT || 587),
     secure: Number(SMTP_PORT) === 465,
     auth: SMTP_USER ? { user: SMTP_USER, pass: SMTP_PASS } : undefined,
   });
-  await transport.sendMail({ from: SMTP_FROM || SMTP_USER, to: REMINDER_EMAILS, subject, text });
+  await transport.sendMail({ from: SMTP_FROM || SMTP_USER, to: recipients.join(', '), subject, text });
 }
 
 async function sendPush(title: string, message: string, high: boolean) {

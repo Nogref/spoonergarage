@@ -1,12 +1,21 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Download, Check, Loader2 } from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
 import { STOP_META, type TripData } from '@/lib/trip-types';
+
+function lon2tile(lon: number, z: number) { return Math.floor(((lon + 180) / 360) * 2 ** z); }
+function lat2tile(lat: number, z: number) {
+  const r = (lat * Math.PI) / 180;
+  return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z);
+}
 
 export default function TripMap({ data }: { data: TripData }) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
+  const [state, setState] = useState<'idle' | 'saving' | 'done'>('idle');
+  const [pct, setPct] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -15,37 +24,67 @@ export default function TripMap({ data }: { data: TripData }) {
       if (cancelled || !ref.current || mapRef.current) return;
       const map = L.map(ref.current, { scrollWheelZoom: true });
       mapRef.current = map;
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 18,
-        attribution: '© OpenStreetMap contributors',
-      }).addTo(map);
-
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap contributors' }).addTo(map);
       if (data.routeOutbound.length > 1) L.polyline(data.routeOutbound as any, { color: '#F5A623', weight: 3, opacity: 0.85 }).addTo(map);
       if (data.routeHome.length > 1) L.polyline(data.routeHome as any, { color: '#8aa0b4', weight: 3, opacity: 0.7, dashArray: '8,8' }).addTo(map);
-
       data.stops.forEach((s) => {
         const color = STOP_META[s.type]?.color || '#888';
-        const m = L.circleMarker([s.lat, s.lng], {
-          radius: s.type === 'park' || s.type === 'home' ? 9 : 7,
-          fillColor: color, color: '#fff', weight: 2, opacity: 1, fillOpacity: 0.95,
-        }).addTo(map);
+        const m = L.circleMarker([s.lat, s.lng], { radius: s.type === 'park' || s.type === 'home' ? 9 : 7, fillColor: color, color: '#fff', weight: 2, opacity: 1, fillOpacity: 0.95 }).addTo(map);
         const tag = s.tag ? `<span style="display:inline-block;font-size:10px;font-weight:700;padding:1px 8px;border-radius:10px;color:#fff;background:${color};margin-bottom:6px">${s.tag}</span><br>` : '';
         const warn = s.warn ? `<span style="color:#c25a10;font-weight:600">⚠️ ${s.warn}</span><br>` : '';
         const approx = s.approx ? `<br><small style="color:#888">approx pin — verify on FreeRoam/Campendium</small>` : '';
         m.bindPopup(`<h3 style="margin:0 0 5px;font-size:13.5px">${s.name}</h3>${tag}${warn}${s.body}${approx}`);
       });
-
       const pts = data.routeOutbound.length ? data.routeOutbound : data.stops.map((s) => [s.lat, s.lng]);
       if (pts.length) map.fitBounds(L.latLngBounds(pts as any).pad(0.12));
       else map.setView([39, -108], 5);
       setTimeout(() => map.invalidateSize(), 80);
     })();
-
-    return () => {
-      cancelled = true;
-      if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; }
-    };
+    return () => { cancelled = true; if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; } };
   }, [data]);
 
-  return <div ref={ref} className="h-[70vh] w-full rounded-2xl border border-white/5" style={{ background: '#1a2530' }} />;
+  async function saveOffline() {
+    const pts = [...data.routeOutbound, ...data.stops.map((s) => [s.lat, s.lng] as [number, number])];
+    if (!pts.length) return;
+    const lats = pts.map((p) => p[0]); const lngs = pts.map((p) => p[1]);
+    const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+    const urls: string[] = [];
+    for (let z = 5; z <= 9; z++) {
+      const x0 = lon2tile(minLng, z), x1 = lon2tile(maxLng, z);
+      const y0 = lat2tile(maxLat, z), y1 = lat2tile(minLat, z);
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+        const s = ['a', 'b', 'c'][(x + y) % 3];
+        urls.push(`https://${s}.tile.openstreetmap.org/${z}/${x}/${y}.png`);
+      }
+      if (urls.length > 1500) break; // safety cap
+    }
+    setState('saving'); setPct(0);
+    let done = 0;
+    const queue = urls.slice();
+    async function worker() {
+      while (queue.length) {
+        const u = queue.shift()!;
+        try { await fetch(u, { mode: 'no-cors' }); } catch {}
+        done++;
+        if (done % 10 === 0 || done === urls.length) setPct(Math.round((done / urls.length) * 100));
+      }
+    }
+    await Promise.all(Array.from({ length: 6 }, worker));
+    setState('done');
+  }
+
+  return (
+    <div className="relative">
+      <div ref={ref} className="h-[70vh] w-full rounded-2xl border border-white/5" style={{ background: '#1a2530' }} />
+      <button
+        onClick={saveOffline}
+        disabled={state === 'saving'}
+        className="absolute right-3 top-3 z-[1000] inline-flex items-center gap-1.5 rounded-lg bg-ink-950/85 px-3 py-2 text-xs font-semibold text-slate-100 shadow-card backdrop-blur hover:bg-ink-900"
+      >
+        {state === 'idle' && <><Download className="h-3.5 w-3.5 text-amber" /> Save for offline</>}
+        {state === 'saving' && <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Caching… {pct}%</>}
+        {state === 'done' && <><Check className="h-3.5 w-3.5 text-good" /> Saved for offline</>}
+      </button>
+    </div>
+  );
 }
