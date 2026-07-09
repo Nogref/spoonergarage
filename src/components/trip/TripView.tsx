@@ -8,6 +8,7 @@ import {
   Gauge, Plus, Trash2, Pencil, RotateCcw, ChevronDown, Truck, Star, ExternalLink,
 } from 'lucide-react';
 import { Modal, useModal } from '@/components/modal';
+import { ImportTripButton } from './ImportTrip';
 import { STATE_META } from '@/components/ui';
 import { money, EXPENSE_CATS, EXPENSE_CAT_ESTIMATES, STOP_META, type TripData } from '@/lib/trip-types';
 import type { VehicleReadiness } from '@/lib/trips';
@@ -78,7 +79,12 @@ function Overview({ meta, data, readiness, vehicles, vehicleIds, editable, delet
       <section className="card p-5">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-sm font-semibold text-slate-300">Trip details</h2>
-          {editable && <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={() => m.setOpen(true)}><Pencil className="h-3.5 w-3.5" /> Edit</button>}
+          {editable && (
+            <div className="flex items-center gap-2">
+              <ImportTripButton tripId={meta.id} />
+              <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={() => m.setOpen(true)}><Pencil className="h-3.5 w-3.5" /> Edit</button>
+            </div>
+          )}
         </div>
         <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
           {facts.filter(([, v]) => v).map(([k, v]) => (
