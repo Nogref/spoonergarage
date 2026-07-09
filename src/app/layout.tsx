@@ -31,7 +31,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <SwRegister />
         <TopBar />
-        <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
+        <main className="app-main mx-auto max-w-6xl pt-6">{children}</main>
       </body>
     </html>
   );

@@ -4,6 +4,18 @@
 
 :root { color-scheme: dark; }
 
+/* Respect iOS safe areas (notch / home indicator) in the installed PWA */
+.app-topbar {
+  padding-top: calc(env(safe-area-inset-top) + 0.75rem);
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+.app-main {
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
+}
+
 html, body { height: 100%; }
 body {
   @apply bg-ink-950 text-slate-200 antialiased;

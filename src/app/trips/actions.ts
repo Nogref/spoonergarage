@@ -49,19 +49,24 @@ export async function deleteTrip(tripId: string) {
 }
 
 export async function updateTripMeta(tripId: string, formData: FormData) {
-  await assertEdit();
+  const user = await getCurrentUser();
+  if (!canEdit(user)) throw new Error('Not authorized');
   const vehicleIds = formData.getAll('vehicleIds').map(String).filter(Boolean);
-  await prisma.trip.update({
-    where: { id: tripId },
-    data: {
-      name: str(formData, 'name') || 'Trip',
-      subtitle: str(formData, 'subtitle') || null,
-      startText: str(formData, 'startText') || null,
-      durationText: str(formData, 'durationText') || null,
-      status: str(formData, 'status') || 'planning',
-      vehicleIds: JSON.stringify(vehicleIds),
-    },
-  });
+  const isAdmin = user!.role === 'ADMIN';
+  const data: any = {
+    name: str(formData, 'name') || 'Trip',
+    subtitle: str(formData, 'subtitle') || null,
+    startText: str(formData, 'startText') || null,
+    durationText: str(formData, 'durationText') || null,
+    status: str(formData, 'status') || 'planning',
+    vehicleIds: JSON.stringify(vehicleIds),
+  };
+  // Only admins can change trip visibility.
+  if (isAdmin) {
+    data.restricted = formData.get('restricted') === 'on';
+    data.allowedUserIds = JSON.stringify(formData.getAll('allowedUserIds').map(String).filter(Boolean));
+  }
+  await prisma.trip.update({ where: { id: tripId }, data });
   revalidatePath(`/trips/${tripId}`);
   revalidatePath('/trips');
 }

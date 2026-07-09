@@ -13,6 +13,9 @@ model User {
   email         String   @unique
   name          String
   role          String   @default("FAMILY") // ADMIN | FAMILY | VIEWER
+  // area access (admins always have both)
+  canFleet      Boolean  @default(true)
+  canTrips      Boolean  @default(true)
   // reminder channel prefs
   wantsEmail    Boolean  @default(true)
   wantsPush     Boolean  @default(true)
@@ -192,6 +195,8 @@ model Trip {
   status       String   @default("planning") // planning | active | completed
   startText    String?  // human start, e.g. "~Aug 18, 2026"
   durationText String?
+  restricted   Boolean  @default(false) // if true, only allowedUserIds (+ admins) can see it
+  allowedUserIds String? // JSON array of User ids allowed when restricted
   vehicleIds   String?  // JSON array of linked Vehicle ids
   data         String   @default("{}") // JSON trip document
   sortOrder    Int      @default(0)

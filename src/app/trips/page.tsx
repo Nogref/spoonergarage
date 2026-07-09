@@ -1,8 +1,9 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { Plus, MapPin, Tent } from 'lucide-react';
 import { getTrips } from '@/lib/trips';
 import { money } from '@/lib/trip-types';
-import { getCurrentUser, canEdit } from '@/lib/auth';
+import { getCurrentUser, canEdit, canSeeTrips, canSeeFleet } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,8 +14,12 @@ const STATUS_STYLE: Record<string, string> = {
 };
 
 export default async function TripsPage() {
-  const trips = await getTrips();
   const user = await getCurrentUser();
+  if (!canSeeTrips(user)) {
+    if (canSeeFleet(user)) redirect('/');
+    return <p className="text-slate-400">You don’t have access to any section yet. Ask an admin to grant you access.</p>;
+  }
+  const trips = await getTrips(user);
   const editable = canEdit(user);
   return (
     <div className="space-y-6">

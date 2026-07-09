@@ -31,6 +31,12 @@ export async function updateUserPrefs(userId: string, wantsEmail: boolean, wants
   revalidatePath('/settings');
 }
 
+export async function updateUserAccess(userId: string, canFleet: boolean, canTrips: boolean) {
+  await assertAdmin();
+  await prisma.user.update({ where: { id: userId }, data: { canFleet, canTrips } });
+  revalidatePath('/settings');
+}
+
 export async function removeUser(userId: string) {
   const me = await assertAdmin();
   if (me.id === userId) return; // can't delete yourself

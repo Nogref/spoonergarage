@@ -1,21 +1,38 @@
 'use client';
 
 import { useState } from 'react';
-import { Mail, Bell, Trash2 } from 'lucide-react';
-import { updateUserRole, updateUserPrefs, removeUser } from '@/app/settings/actions';
+import { Mail, Bell, Trash2, Car, Map } from 'lucide-react';
+import { updateUserRole, updateUserPrefs, updateUserAccess, removeUser } from '@/app/settings/actions';
 
-type U = { id: string; name: string; email: string; role: string; wantsEmail: boolean; wantsPush: boolean };
+type U = { id: string; name: string; email: string; role: string; canFleet: boolean; canTrips: boolean; wantsEmail: boolean; wantsPush: boolean };
 
 export function UserRow({ user, isSelf }: { user: U; isSelf: boolean }) {
   const [role, setRole] = useState(user.role);
   const [email, setEmail] = useState(user.wantsEmail);
   const [push, setPush] = useState(user.wantsPush);
+  const [fleet, setFleet] = useState(user.canFleet);
+  const [trips, setTrips] = useState(user.canTrips);
+  const isAdminRole = role === 'ADMIN';
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div className="min-w-0">
         <div className="font-medium text-slate-100">{user.name}{isSelf && <span className="ml-2 text-xs text-slate-500">(you)</span>}</div>
         <div className="text-sm text-slate-500">{user.email}</div>
+        <div className="mt-1.5 flex items-center gap-2">
+          <button
+            disabled={isAdminRole}
+            onClick={() => { const v = !fleet; setFleet(v); updateUserAccess(user.id, v, trips); }}
+            className={`chip ${isAdminRole || fleet ? 'bg-good/15 text-good' : 'bg-white/5 text-slate-500'} disabled:opacity-70`} title="Access to the Fleet section">
+            <Car className="h-3.5 w-3.5" /> Fleet
+          </button>
+          <button
+            disabled={isAdminRole}
+            onClick={() => { const v = !trips; setTrips(v); updateUserAccess(user.id, fleet, v); }}
+            className={`chip ${isAdminRole || trips ? 'bg-good/15 text-good' : 'bg-white/5 text-slate-500'} disabled:opacity-70`} title="Access to the Trips section">
+            <Map className="h-3.5 w-3.5" /> Trips
+          </button>
+        </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button

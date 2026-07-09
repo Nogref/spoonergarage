@@ -15,8 +15,9 @@ import * as A from '@/app/trips/actions';
 
 const TripMap = dynamic(() => import('./TripMap'), { ssr: false, loading: () => <div className="h-[70vh] rounded-2xl bg-ink-850" /> });
 
-type Meta = { id: string; name: string; subtitle: string | null; status: string; startText: string | null; durationText: string | null };
+type Meta = { id: string; name: string; subtitle: string | null; status: string; startText: string | null; durationText: string | null; restricted?: boolean };
 type Vehicle = { id: string; name: string };
+type Person = { id: string; name: string; role: string };
 
 const TABS = [
   { k: 'overview', label: 'Overview', Icon: Truck },
@@ -30,9 +31,10 @@ const TABS = [
 ];
 
 export function TripView({
-  meta, data, readiness, vehicles, vehicleIds, editable, deleteAction,
+  meta, data, readiness, vehicles, vehicleIds, editable, deleteAction, isAdmin = false, people = [], allowedUserIds = [],
 }: {
   meta: Meta; data: TripData; readiness: VehicleReadiness[]; vehicles: Vehicle[]; vehicleIds: string[]; editable: boolean; deleteAction: () => void;
+  isAdmin?: boolean; people?: Person[]; allowedUserIds?: string[];
 }) {
   const [tab, setTab] = useState('overview');
   const tripId = meta.id;
@@ -51,7 +53,7 @@ export function TripView({
         ))}
       </nav>
 
-      {tab === 'overview' && <Overview meta={meta} data={data} readiness={readiness} vehicles={vehicles} vehicleIds={vehicleIds} editable={editable} deleteAction={deleteAction} />}
+      {tab === 'overview' && <Overview meta={meta} data={data} readiness={readiness} vehicles={vehicles} vehicleIds={vehicleIds} editable={editable} deleteAction={deleteAction} isAdmin={isAdmin} people={people} allowedUserIds={allowedUserIds} />}
       {tab === 'map' && <TripMap data={data} />}
       {tab === 'schedule' && <Schedule tripId={tripId} data={data} editable={editable} />}
       {tab === 'budget' && <Budget tripId={tripId} data={data} editable={editable} />}
@@ -64,8 +66,9 @@ export function TripView({
 }
 
 /* ---------------- Overview ---------------- */
-function Overview({ meta, data, readiness, vehicles, vehicleIds, editable, deleteAction }: { meta: Meta; data: TripData; readiness: VehicleReadiness[]; vehicles: Vehicle[]; vehicleIds: string[]; editable: boolean; deleteAction: () => void }) {
+function Overview({ meta, data, readiness, vehicles, vehicleIds, editable, deleteAction, isAdmin, people, allowedUserIds }: { meta: Meta; data: TripData; readiness: VehicleReadiness[]; vehicles: Vehicle[]; vehicleIds: string[]; editable: boolean; deleteAction: () => void; isAdmin: boolean; people: Person[]; allowedUserIds: string[] }) {
   const m = useModal();
+  const [restricted, setRestricted] = useState(!!meta.restricted);
   const facts: [string, string | undefined][] = [
     ['Rig', data.meta.rig], ['Toad', data.meta.toad], ['Start', data.meta.start || meta.startText || undefined],
     ['Duration', data.meta.duration || meta.durationText || undefined], ['Style', data.meta.style], ['RV miles', data.meta.rvMiles],
@@ -131,6 +134,28 @@ function Overview({ meta, data, readiness, vehicles, vehicleIds, editable, delet
                 ))}
               </div>
             </div>
+
+            {isAdmin && (
+              <div className="rounded-xl border border-white/5 bg-ink-900 p-3">
+                <label className="flex items-center gap-2.5 text-sm font-medium text-slate-200">
+                  <input type="checkbox" name="restricted" checked={restricted} onChange={(e) => setRestricted(e.target.checked)} className="h-4 w-4 accent-amber" />
+                  Restrict who can see this trip
+                </label>
+                {restricted && (
+                  <div className="mt-3 space-y-1.5">
+                    <div className="text-xs text-slate-500">Admins always see every trip. Choose who else can:</div>
+                    {people.length === 0 && <div className="text-xs text-slate-500">No other members yet.</div>}
+                    {people.map((p) => (
+                      <label key={p.id} className="flex items-center gap-2.5 text-sm text-slate-200">
+                        <input type="checkbox" name="allowedUserIds" value={p.id} defaultChecked={allowedUserIds.includes(p.id)} className="h-4 w-4 accent-amber" />
+                        {p.name}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <button className="btn-primary btn-lg w-full">Save</button>
           </form>
           <button

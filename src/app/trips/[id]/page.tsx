@@ -1,9 +1,9 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { getTrip } from '@/lib/trips';
 import { prisma } from '@/lib/prisma';
-import { getCurrentUser, canEdit } from '@/lib/auth';
+import { getCurrentUser, canEdit, canSeeTrips, canSeeFleet } from '@/lib/auth';
 import { TripView } from '@/components/trip/TripView';
 import { deleteTrip } from '../actions';
 
@@ -16,11 +16,20 @@ const STATUS_STYLE: Record<string, string> = {
 };
 
 export default async function TripDetail({ params }: { params: { id: string } }) {
-  const t = await getTrip(params.id);
-  if (!t) notFound();
   const user = await getCurrentUser();
+  if (!canSeeTrips(user)) {
+    if (canSeeFleet(user)) redirect('/');
+    notFound();
+  }
+  const t = await getTrip(params.id, user);
+  if (!t) notFound();
   const editable = canEdit(user);
+  const isAdminUser = user?.role === 'ADMIN';
   const vehicles = await prisma.vehicle.findMany({ where: { status: { not: 'retired' } }, orderBy: { sortOrder: 'asc' }, select: { id: true, name: true } });
+  // Only admins manage who can see a trip.
+  const people = isAdminUser
+    ? (await prisma.user.findMany({ orderBy: { createdAt: 'asc' }, select: { id: true, name: true, role: true } })).filter((u) => u.role !== 'ADMIN')
+    : [];
 
   return (
     <div className="space-y-5">
@@ -32,12 +41,15 @@ export default async function TripDetail({ params }: { params: { id: string } })
       </div>
 
       <TripView
-        meta={{ id: t.trip.id, name: t.trip.name, subtitle: t.trip.subtitle, status: t.trip.status, startText: t.trip.startText, durationText: t.trip.durationText }}
+        meta={{ id: t.trip.id, name: t.trip.name, subtitle: t.trip.subtitle, status: t.trip.status, startText: t.trip.startText, durationText: t.trip.durationText, restricted: t.trip.restricted }}
         data={t.data}
         readiness={t.readiness}
         vehicles={vehicles}
         vehicleIds={t.vehicleIds}
         editable={editable}
+        isAdmin={isAdminUser}
+        people={people}
+        allowedUserIds={t.allowedUserIds}
         deleteAction={deleteTrip.bind(null, t.trip.id)}
       />
     </div>

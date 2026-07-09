@@ -1,8 +1,14 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { createTrip } from '../actions';
+import { getCurrentUser, canSeeTrips, canEdit } from '@/lib/auth';
 
-export default function NewTrip() {
+export const dynamic = 'force-dynamic';
+
+export default async function NewTrip() {
+  const user = await getCurrentUser();
+  if (!canSeeTrips(user) || !canEdit(user)) redirect('/trips');
   return (
     <div className="mx-auto max-w-lg space-y-5">
       <Link href="/trips" className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-slate-200"><ArrowLeft className="h-4 w-4" /> Back to trips</Link>

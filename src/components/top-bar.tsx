@@ -1,14 +1,17 @@
 import Link from 'next/link';
 import { Wrench, LogOut, Settings, Car, Map } from 'lucide-react';
-import { getCurrentUser, isAdmin } from '@/lib/auth';
+import { getCurrentUser, isAdmin, canSeeFleet, canSeeTrips, landingPath } from '@/lib/auth';
 
 export async function TopBar() {
   const user = await getCurrentUser();
+  const seeFleet = canSeeFleet(user);
+  const seeTrips = canSeeTrips(user);
+  const home = landingPath(user) || '/';
   return (
-    <header className="sticky top-0 z-30 border-b border-white/5 bg-ink-950/80 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
+    <header className="app-topbar sticky top-0 z-30 border-b border-white/5 bg-ink-950/80 pb-3 backdrop-blur">
+      <div className="mx-auto flex max-w-6xl items-center justify-between">
         <div className="flex items-center gap-5">
-          <Link href="/" className="flex items-center gap-2.5">
+          <Link href={home} className="flex items-center gap-2.5">
             <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber text-ink-950 shadow-glow">
               <Wrench className="h-5 w-5" strokeWidth={2.5} />
             </span>
@@ -17,12 +20,16 @@ export async function TopBar() {
             </span>
           </Link>
           <nav className="flex items-center gap-1">
-            <Link href="/" className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-300 hover:bg-white/5 hover:text-white">
-              <Car className="h-4 w-4" /> Fleet
-            </Link>
-            <Link href="/trips" className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-300 hover:bg-white/5 hover:text-white">
-              <Map className="h-4 w-4" /> Trips
-            </Link>
+            {seeFleet && (
+              <Link href="/" className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-300 hover:bg-white/5 hover:text-white">
+                <Car className="h-4 w-4" /> Fleet
+              </Link>
+            )}
+            {seeTrips && (
+              <Link href="/trips" className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-300 hover:bg-white/5 hover:text-white">
+                <Map className="h-4 w-4" /> Trips
+              </Link>
+            )}
           </nav>
         </div>
         <div className="flex items-center gap-2">

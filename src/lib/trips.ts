@@ -23,8 +23,18 @@ export function parseVehicleIds(json: string | null | undefined): string[] {
   }
 }
 
-export async function getTrips() {
-  const trips = await prisma.trip.findMany({ orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+type AccessUser = { id: string; role: string } | null;
+
+export function canUserSeeTrip(user: AccessUser, trip: { restricted: boolean; allowedUserIds: string | null }): boolean {
+  if (!user) return false;
+  if (user.role === 'ADMIN') return true;
+  if (!trip.restricted) return true;
+  return parseVehicleIds(trip.allowedUserIds).includes(user.id);
+}
+
+export async function getTrips(user: AccessUser) {
+  const all = await prisma.trip.findMany({ orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+  const trips = all.filter((t) => canUserSeeTrip(user, t));
   return trips.map((t) => {
     const data = parseTripData(t.data);
     const spent = data.expenses.reduce((s, e) => s + e.amt, 0);
@@ -76,13 +86,15 @@ export async function getVehiclesReadiness(ids: string[]): Promise<VehicleReadin
   });
 }
 
-export async function getTrip(id: string) {
+export async function getTrip(id: string, user: AccessUser) {
   const trip = await prisma.trip.findUnique({ where: { id } });
   if (!trip) return null;
+  if (!canUserSeeTrip(user, trip)) return null;
   const data = parseTripData(trip.data);
   const vehicleIds = parseVehicleIds(trip.vehicleIds);
+  const allowedUserIds = parseVehicleIds(trip.allowedUserIds);
   const readiness = await getVehiclesReadiness(vehicleIds);
-  return { trip, data, vehicleIds, readiness };
+  return { trip, data, vehicleIds, allowedUserIds, readiness };
 }
 
 /** Load, mutate, and persist a trip's JSON document. */

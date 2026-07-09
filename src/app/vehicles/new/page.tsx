@@ -1,9 +1,15 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { createVehicle } from './actions';
 import { VehicleForm } from '@/components/vehicle-form';
+import { getCurrentUser, canSeeFleet } from '@/lib/auth';
 
-export default function NewVehicle() {
+export const dynamic = 'force-dynamic';
+
+export default async function NewVehicle() {
+  const user = await getCurrentUser();
+  if (!canSeeFleet(user)) redirect('/trips');
   return (
     <div className="mx-auto max-w-lg space-y-5">
       <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-slate-200">

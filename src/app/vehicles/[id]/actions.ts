@@ -134,6 +134,16 @@ export async function updateVehicle(vehicleId: string, formData: FormData) {
   redirect(`/vehicles/${vehicleId}`);
 }
 
+export async function deleteVehicle(vehicleId: string) {
+  await assertCanEdit();
+  // Remove uploaded files for this vehicle from disk (photos + documents).
+  const dir = resolveWithin(vehicleId);
+  await prisma.vehicle.delete({ where: { id: vehicleId } }).catch(() => {});
+  if (dir) await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  revalidatePath('/');
+  redirect('/');
+}
+
 export async function deleteDocument(vehicleId: string, documentId: string) {
   await assertCanEdit();
   const doc = await prisma.document.findUnique({ where: { id: documentId } });

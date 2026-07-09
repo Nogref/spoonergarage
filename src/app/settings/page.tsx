@@ -23,10 +23,10 @@ export default async function Settings() {
         <p className="mb-3 text-xs text-slate-500">Set each person's role and how they get reminders. New members are added automatically the first time they sign in with Pocket ID.</p>
         <div className="divide-y divide-white/5">
           {users.map((u) => (
-            <UserRow key={u.id} user={{ id: u.id, name: u.name, email: u.email, role: u.role, wantsEmail: u.wantsEmail, wantsPush: u.wantsPush }} isSelf={u.id === user!.id} />
+            <UserRow key={u.id} user={{ id: u.id, name: u.name, email: u.email, role: u.role, canFleet: u.canFleet, canTrips: u.canTrips, wantsEmail: u.wantsEmail, wantsPush: u.wantsPush }} isSelf={u.id === user!.id} />
           ))}
         </div>
-        <p className="mt-3 text-xs text-slate-500">Roles: <b>Admin</b> manages everything · <b>Family</b> can log service, update mileage, upload · <b>Viewer</b> is read-only. The last admin can't be removed.</p>
+        <p className="mt-3 text-xs text-slate-500">Roles: <b>Admin</b> manages everything · <b>Family</b> can log service, update mileage, upload · <b>Viewer</b> is read-only. The <b>Fleet</b>/<b>Trips</b> chips control which sections each person can even see (e.g. give someone Trips only). Admins always see both. The last admin can't be removed.</p>
       </section>
 
       <section className="card p-5">

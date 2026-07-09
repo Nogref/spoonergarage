@@ -11,6 +11,8 @@ export type SessionUser = {
   email: string;
   name: string;
   role: string;
+  canFleet: boolean;
+  canTrips: boolean;
   wantsEmail: boolean;
   wantsPush: boolean;
 };
@@ -78,4 +80,19 @@ export function isAdmin(user: SessionUser | null): boolean {
 
 export function canEdit(user: SessionUser | null): boolean {
   return user?.role === 'ADMIN' || user?.role === 'FAMILY';
+}
+
+export function canSeeFleet(user: SessionUser | null): boolean {
+  return !!user && (user.role === 'ADMIN' || user.canFleet);
+}
+
+export function canSeeTrips(user: SessionUser | null): boolean {
+  return !!user && (user.role === 'ADMIN' || user.canTrips);
+}
+
+/** Where to send a user by default, respecting their area access. */
+export function landingPath(user: SessionUser | null): string | null {
+  if (canSeeFleet(user)) return '/';
+  if (canSeeTrips(user)) return '/trips';
+  return null;
 }

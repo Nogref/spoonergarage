@@ -15,7 +15,8 @@ import { RvSystems } from '@/components/rv-systems';
 import { RecallCheck } from '@/components/recall-check';
 import { FuelCosts } from '@/components/fuel-costs';
 import { getVehicleCosts } from '@/lib/costs';
-import { getCurrentUser, canEdit as canEditUser } from '@/lib/auth';
+import { getCurrentUser, canEdit as canEditUser, canSeeFleet } from '@/lib/auth';
+import { redirect } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,7 @@ export default async function VehiclePage({ params }: { params: { id: string } }
   const stored = vehicle.status === 'in_storage';
   const itemChoices = vehicle.serviceItems.map((i) => ({ id: i.id, type: i.type }));
   const user = await getCurrentUser();
+  if (!canSeeFleet(user)) redirect('/trips');
   const editable = canEditUser(user);
   const costs = await getVehicleCosts(vehicle.id);
   const complianceRows = compliance.map((c) => ({
