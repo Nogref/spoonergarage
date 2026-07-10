@@ -42,7 +42,7 @@ export function RouteEditor({ tripId, stops }: { tripId: string; stops: TripStop
         <p className="mb-3 text-xs text-slate-500">
           {mode === 'rv'
             ? 'The line the motorhome drives, base camp to base camp. Reorder with the arrows; leave boondocking and Jeep-only spots off.'
-            : 'The Wrangler line for day-trips and 4×4 roads. Add the spots you’ll explore by Jeep; keep the big RV bases off this one.'}
+            : 'Day-trip spots for the Wrangler. Each routes as a loop from whichever base camp it’s nested under (set that in the Camps tab), so tag the spots here and group them under a base.'}
         </p>
 
         <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">On this route ({routed.length})</div>

@@ -1,6 +1,6 @@
 // Client-safe trip types & constants (no server imports).
 
-export type StopType = 'home' | 'park' | 'boon' | 'jeep';
+export type StopType = 'home' | 'park' | 'boon' | 'service' | 'jeep';
 
 export interface TripStop {
   id: string;
@@ -27,17 +27,30 @@ export function routedStops(stops: TripStop[]): TripStop[] {
   return stops.filter((s) => s.type === 'home' || s.type === 'park');
 }
 
-/** The ordered stops making up the Wrangler day-trip route line.
- *  Uses explicit `routeJeep` flags; falls back to the jeep-only spots when none are set. */
+/** Is this stop on the Wrangler day-trip route? Jeep-type stops are on by default; any stop can be
+ *  explicitly added (routeJeep=true) or removed (routeJeep=false). */
+export function isJeepMember(s: TripStop): boolean {
+  return s.routeJeep === true || (s.routeJeep === undefined && s.type === 'jeep');
+}
+
+/** All Wrangler day-trip members across the trip (used by the route editor list). */
 export function routedStopsJeep(stops: TripStop[]): TripStop[] {
-  const flagged = stops.filter((s) => s.routeJeep === true);
-  if (flagged.length >= 2) return flagged;
-  return stops.filter((s) => s.type === 'jeep');
+  return stops.filter(isJeepMember);
 }
 
 /** Ordered stops for whichever route mode. */
 export function routedStopsFor(stops: TripStop[], mode: RouteMode): TripStop[] {
   return mode === 'jeep' ? routedStopsJeep(stops) : routedStops(stops);
+}
+
+/** The Wrangler day-trip stops nested under one base camp (in trip order). */
+export function jeepStopsForBase(stops: TripStop[], baseId: string): TripStop[] {
+  return stops.filter((s) => s.groupId === baseId && isJeepMember(s));
+}
+
+/** Base camps (top-level stops) that have at least one Wrangler day-trip nested under them. */
+export function jeepBases(stops: TripStop[]): TripStop[] {
+  return stops.filter((b) => !b.groupId && jeepStopsForBase(stops, b.id).length > 0);
 }
 
 export interface ScheduleRow { ph: string; days: string; where: string; notes: string }
@@ -61,6 +74,16 @@ export interface TripMeta {
 export interface RouteLeg { from: string; to: string; miles: number; minutes: number }
 export interface RouteInfo { totalMiles: number; totalMinutes: number; profile: string; computedAt: string; stale?: boolean }
 
+/** One base camp's Wrangler day-trip loop (base → its jeep stops → back to base). */
+export interface RouteGroup {
+  baseId: string;
+  baseName: string;
+  geometry: [number, number][];
+  legs: RouteLeg[];
+  totalMiles: number;
+  totalMinutes: number;
+}
+
 export interface TripData {
   meta: TripMeta;
   routeOutbound: [number, number][];
@@ -70,10 +93,9 @@ export interface TripData {
   routeGeometry?: [number, number][]; // [lat, lng] points along real roads
   routeLegs?: RouteLeg[];
   routeInfo?: RouteInfo;
-  // Wrangler (day-trips, car profile):
-  routeGeometryJeep?: [number, number][];
-  routeLegsJeep?: RouteLeg[];
-  routeInfoJeep?: RouteInfo;
+  // Wrangler (day-trips, car profile) — one loop per base camp, so day-trips route from where you're parked:
+  routeJeepGroups?: RouteGroup[];
+  routeInfoJeep?: RouteInfo; // aggregate across all day-trip loops (+ stale flag)
   stops: TripStop[];
   schedule: ScheduleRow[];
   budget: BudgetRow[];
@@ -89,8 +111,12 @@ export const STOP_META: Record<StopType, { label: string; color: string }> = {
   home: { label: 'Home', color: '#a855f7' },
   park: { label: 'Park / stop', color: '#22c55e' },
   boon: { label: 'Boondocking', color: '#38bdf8' },
+  service: { label: 'Service (dump/water/hookups)', color: '#f472b6' },
   jeep: { label: 'Jeep-only / caution', color: '#F5A623' },
 };
+
+export const JEEP_LINE_COLOR = '#22d3ee';
+export const RV_LINE_COLOR = '#F5A623';
 
 export const EXPENSE_CATS = ['Fuel (RV)', 'Fuel (Jeep)', 'Propane', 'Groceries', 'Camping/dump', 'Park/permit', 'Misc'];
 

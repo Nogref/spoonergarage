@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, Check, Loader2 } from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
-import { STOP_META, routedStops, routedStopsJeep, type TripData } from '@/lib/trip-types';
+import { STOP_META, routedStops, jeepBases, jeepStopsForBase, RV_LINE_COLOR, JEEP_LINE_COLOR, type TripData } from '@/lib/trip-types';
 
-const RV_COLOR = '#F5A623';   // amber
-const JEEP_COLOR = '#22d3ee'; // cyan
+const RV_COLOR = RV_LINE_COLOR;   // amber
+const JEEP_COLOR = JEEP_LINE_COLOR; // cyan
 
 function lon2tile(lon: number, z: number) { return Math.floor(((lon + 180) / 360) * 2 ** z); }
 function lat2tile(lat: number, z: number) {
@@ -33,13 +33,19 @@ function buildRouteLayers(L: any, data: TripData) {
     }
   }
 
+  // Wrangler: one line per base-camp day-trip loop.
   const jeep = L.layerGroup();
-  if (data.routeGeometryJeep && data.routeGeometryJeep.length > 1) {
-    L.polyline(data.routeGeometryJeep as [number, number][], { color: JEEP_COLOR, weight: 3, opacity: 0.9 }).addTo(jeep);
+  const groups = data.routeJeepGroups || [];
+  if (groups.length) {
+    for (const g of groups) {
+      if (g.geometry && g.geometry.length > 1) L.polyline(g.geometry as [number, number][], { color: JEEP_COLOR, weight: 3, opacity: 0.9 }).addTo(jeep);
+    }
   } else {
-    const routedJ = routedStopsJeep(data.stops);
-    if (routedJ.length > 1) {
-      L.polyline(routedJ.map((s) => [s.lat, s.lng]), { color: JEEP_COLOR, weight: 2.5, opacity: 0.8, dashArray: '3,7' }).addTo(jeep);
+    // Fallback before calculating: dashed straight base → its jeep stops → back to base, per base.
+    for (const base of jeepBases(data.stops)) {
+      const kids = jeepStopsForBase(data.stops, base.id);
+      const loop = [base, ...kids, base].map((s) => [s.lat, s.lng] as [number, number]);
+      if (loop.length > 2) L.polyline(loop, { color: JEEP_COLOR, weight: 2.5, opacity: 0.75, dashArray: '3,7' }).addTo(jeep);
     }
   }
   return { rv, jeep };
@@ -53,7 +59,7 @@ export default function TripMap({ data }: { data: TripData }) {
   const [pct, setPct] = useState(0);
   const [show, setShow] = useState<Show>('both');
 
-  const hasJeep = !!(data.routeGeometryJeep?.length) || routedStopsJeep(data.stops).length > 1;
+  const hasJeep = !!(data.routeJeepGroups?.length) || jeepBases(data.stops).length > 0;
 
   useEffect(() => {
     let cancelled = false;
@@ -148,7 +154,7 @@ export default function TripMap({ data }: { data: TripData }) {
       <div ref={ref} className="h-[70vh] w-full rounded-2xl border border-white/5" style={{ background: '#1a2530' }} />
 
       {hasJeep && (
-        <div className="absolute left-3 top-3 z-[1000] flex items-center gap-0.5 rounded-lg bg-ink-950/85 p-1 shadow-card backdrop-blur">
+        <div className="absolute bottom-4 left-3 z-[1000] flex items-center gap-0.5 rounded-lg bg-ink-950/85 p-1 shadow-card backdrop-blur">
           {chip('both', 'Both')}
           {chip('rv', 'RV', RV_COLOR)}
           {chip('jeep', 'Jeep', JEEP_COLOR)}

@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser, canEdit } from '@/lib/auth';
 import { patchTripData, parseTripData } from '@/lib/trips';
-import { emptyTrip, routedStopsFor, type RouteMode } from '@/lib/trip-types';
+import { emptyTrip, routedStops, jeepBases, jeepStopsForBase, type RouteMode, type RouteLeg, type RouteGroup, type TripStop } from '@/lib/trip-types';
 import { CO_UT_AZ_TRIP } from '@/lib/trip-seed';
 
 async function assertEdit() {
@@ -331,36 +331,19 @@ export async function moveRoutedStop(tripId: string, stopId: string, dir: 'up' |
  *  Dimensions in metres / tonnes. Override per-trip later via meta if needed. */
 const RV_RESTRICTIONS = { length: 14.0, width: 2.6, height: 3.7, weight: 12.0 };
 
-type RouteResult = { ok: true; totalMiles: number; totalMinutes: number; legs: number; skipped: string[] } | { ok: false; error: string };
+type RouteResult = { ok: true; totalMiles: number; totalMinutes: number; legs: number; skipped: string[]; groups?: number } | { ok: false; error: string };
+type OrsOk = { ok: true; geometry: [number, number][]; legs: RouteLeg[]; totalMiles: number; totalMinutes: number; skipped: string[] };
+type OrsErr = { ok: false; error: string };
 
-export async function recalcRoute(tripId: string, mode: RouteMode = 'rv'): Promise<RouteResult> {
-  await assertEdit();
-  const key = process.env.ORS_API_KEY;
-  if (!key) return { ok: false, error: 'No routing key set. Add ORS_API_KEY to the app’s environment (free key at openrouteservice.org), then restart the container.' };
-
-  const trip = await prisma.trip.findUnique({ where: { id: tripId } });
-  if (!trip) return { ok: false, error: 'Trip not found.' };
-  const data = parseTripData(trip.data);
-
-  const pts = [...routedStopsFor(data.stops, mode)];
-  // The RV loop returns to home; the Wrangler's day-trips do not.
-  if (mode === 'rv') {
-    const home = data.stops.find((s) => s.type === 'home');
-    if (home && pts.length && pts[0].id === home.id && pts[pts.length - 1].id !== home.id) pts.push(home);
-  }
-  const label = mode === 'jeep' ? 'Wrangler' : 'RV';
-  if (pts.length < 2) return { ok: false, error: `Put at least two stops on the ${label} route first (Edit route or the Camps tab).` };
-
-  // RV uses the heavy-vehicle profile with the coach's dimensions; the Wrangler uses a normal car profile.
-  const profile = mode === 'jeep' ? 'driving-car' : 'driving-hgv';
-
-  // Some backcountry/4x4 pins have no road within the router's snapping radius. Rather than failing the
-  // whole route, drop each unroutable stop (ORS error 2010 names its index) and retry with the rest.
+/** Call OpenRouteService for one ordered list of stops. Unroutable off-grid pins (ORS error 2010)
+ *  are dropped and the request retried, so a single bad 4x4 point never fails the whole leg. */
+async function orsDirections(profile: string, ptsIn: TripStop[], rvOptions: any, key: string): Promise<OrsOk | OrsErr> {
+  const pts = [...ptsIn];
   const skipped: string[] = [];
   let feat: any = null;
-  for (let attempt = 0; attempt <= pts.length && pts.length >= 2; attempt++) {
+  for (let attempt = 0; attempt <= ptsIn.length && pts.length >= 2; attempt++) {
     const body: any = { coordinates: pts.map((s) => [s.lng, s.lat]), geometry_simplify: true, instructions: false, radiuses: pts.map(() => 350) };
-    if (mode === 'rv') body.options = { vehicle_type: 'hgv', profile_params: { restrictions: RV_RESTRICTIONS } };
+    if (rvOptions) body.options = rvOptions;
 
     let res: Response;
     try {
@@ -373,19 +356,14 @@ export async function recalcRoute(tripId: string, mode: RouteMode = 'rv'): Promi
       return { ok: false, error: 'Could not reach the routing service — check the server’s internet access.' };
     }
 
-    if (res.ok) {
-      const json: any = await res.json().catch(() => null);
-      feat = json?.features?.[0];
-      break;
-    }
+    if (res.ok) { const json: any = await res.json().catch(() => null); feat = json?.features?.[0]; break; }
 
-    // Non-OK: if it's an "unroutable point" error, drop that stop and try again.
     const txt = await res.text().catch(() => '');
     let code: number | null = null; let badIdx: number | null = null;
     try { const j = JSON.parse(txt); code = j?.error?.code ?? null; const mm = /coordinate (\d+)/.exec(j?.error?.message || ''); if (mm) badIdx = parseInt(mm[1], 10); } catch { /* not JSON */ }
     if (code === 2010 && badIdx !== null && badIdx >= 0 && badIdx < pts.length && pts.length > 2) {
-      skipped.push(pts[badIdx]?.name || `point ${badIdx + 1}`);
-      pts.splice(badIdx, 1);
+      const dropped = pts.splice(badIdx, 1)[0];
+      if (dropped && !skipped.includes(dropped.name)) skipped.push(dropped.name);
       continue;
     }
     return { ok: false, error: `Routing failed (${res.status}). ${txt.slice(0, 160)}` };
@@ -396,20 +374,67 @@ export async function recalcRoute(tripId: string, mode: RouteMode = 'rv'): Promi
 
   const geometry: [number, number][] = coords.map((c) => [c[1], c[0]]);
   const segs: any[] = feat.properties?.segments || [];
-  const legs = segs.map((sg, i) => ({
+  const legs: RouteLeg[] = segs.map((sg, i) => ({
     from: pts[i]?.name || '',
     to: pts[i + 1]?.name || '',
     miles: Math.round((sg.distance || 0) / 1609.34),
     minutes: Math.round((sg.duration || 0) / 60),
   }));
-  const totalMiles = legs.reduce((s, l) => s + l.miles, 0);
-  const totalMinutes = legs.reduce((s, l) => s + l.minutes, 0);
-  const info = { totalMiles, totalMinutes, profile: mode === 'jeep' ? 'Wrangler (car profile)' : 'RV (truck profile)', computedAt: new Date().toISOString().slice(0, 10), stale: false };
+  return { ok: true, geometry, legs, totalMiles: legs.reduce((s, l) => s + l.miles, 0), totalMinutes: legs.reduce((s, l) => s + l.minutes, 0), skipped };
+}
+
+export async function recalcRoute(tripId: string, mode: RouteMode = 'rv'): Promise<RouteResult> {
+  await assertEdit();
+  const key = process.env.ORS_API_KEY;
+  if (!key) return { ok: false, error: 'No routing key set. Add ORS_API_KEY to the app’s environment (free key at openrouteservice.org), then restart the container.' };
+
+  const trip = await prisma.trip.findUnique({ where: { id: tripId } });
+  if (!trip) return { ok: false, error: 'Trip not found.' };
+  const data = parseTripData(trip.data);
+  const today = new Date().toISOString().slice(0, 10);
+
+  if (mode === 'jeep') {
+    // One day-trip loop per base camp: base → its Wrangler stops → back to base. So each region's
+    // driving stays local instead of one line zig-zagging across the whole state.
+    const bases = jeepBases(data.stops);
+    if (bases.length === 0) return { ok: false, error: 'No Jeep day-trips are set up yet. In the Camps tab, nest a spot under a base camp and tag it “Jeep”.' };
+
+    const groups: RouteGroup[] = [];
+    const skipped: string[] = [];
+    for (const base of bases) {
+      const kids = jeepStopsForBase(data.stops, base.id);
+      const loop = [base, ...kids, base]; // out through the day-trips and back to camp
+      const r = await orsDirections('driving-car', loop, null, key);
+      if (!r.ok) { skipped.push(...kids.map((k) => k.name)); continue; }
+      r.skipped.forEach((n) => { if (!skipped.includes(n)) skipped.push(n); });
+      groups.push({ baseId: base.id, baseName: base.name, geometry: r.geometry, legs: r.legs, totalMiles: r.totalMiles, totalMinutes: r.totalMinutes });
+    }
+    if (groups.length === 0) return { ok: false, error: 'Couldn’t route any day-trip loops — the tagged spots are all off-grid with no nearby road.' };
+
+    const totalMiles = groups.reduce((s, g) => s + g.totalMiles, 0);
+    const totalMinutes = groups.reduce((s, g) => s + g.totalMinutes, 0);
+    await patchTripData(tripId, (d) => {
+      d.routeJeepGroups = groups;
+      d.routeInfoJeep = { totalMiles, totalMinutes, profile: 'Wrangler (per-base loops)', computedAt: today, stale: false };
+    });
+    revalidatePath(`/trips/${tripId}`);
+    return { ok: true, totalMiles, totalMinutes, legs: groups.reduce((s, g) => s + g.legs.length, 0), skipped, groups: groups.length };
+  }
+
+  // RV: one loop through the base camps, returning home.
+  const pts = [...routedStops(data.stops)];
+  const home = data.stops.find((s) => s.type === 'home');
+  if (home && pts.length && pts[0].id === home.id && pts[pts.length - 1].id !== home.id) pts.push(home);
+  if (pts.length < 2) return { ok: false, error: 'Put at least two stops on the RV route first (Edit route or the Camps tab).' };
+
+  const r = await orsDirections('driving-hgv', pts, { vehicle_type: 'hgv', profile_params: { restrictions: RV_RESTRICTIONS } }, key);
+  if (!r.ok) return r;
 
   await patchTripData(tripId, (d) => {
-    if (mode === 'jeep') { d.routeGeometryJeep = geometry; d.routeLegsJeep = legs; d.routeInfoJeep = info; }
-    else { d.routeGeometry = geometry; d.routeLegs = legs; d.routeInfo = info; }
+    d.routeGeometry = r.geometry;
+    d.routeLegs = r.legs;
+    d.routeInfo = { totalMiles: r.totalMiles, totalMinutes: r.totalMinutes, profile: 'RV (truck profile)', computedAt: today, stale: false };
   });
   revalidatePath(`/trips/${tripId}`);
-  return { ok: true, totalMiles, totalMinutes, legs: legs.length, skipped };
+  return { ok: true, totalMiles: r.totalMiles, totalMinutes: r.totalMinutes, legs: r.legs.length, skipped: r.skipped };
 }

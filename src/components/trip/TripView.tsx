@@ -529,7 +529,7 @@ function Camps({ tripId, data, editable }: { tripId: string; data: TripData; edi
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const toggle = (id: string) => setCollapsed((c) => ({ ...c, [id]: !c[id] }));
 
-  const FILTERS = [{ k: 'all', label: 'All' }, { k: 'boon', label: '⛺ Boondocking' }, { k: 'park', label: '🏞️ Parks' }, { k: 'jeep', label: '🧭 Jeep-only' }];
+  const FILTERS = [{ k: 'all', label: 'All' }, { k: 'boon', label: '⛺ Boondocking' }, { k: 'park', label: '🏞️ Parks' }, { k: 'service', label: '🚿 Service' }, { k: 'jeep', label: '🧭 Jeep-only' }];
   const flat = data.stops.filter((s) => s.id !== 'home' && (filter === 'all' || s.type === filter));
   const cardProps = { tripId, data, editable, rvIds, jeepIds, bases: topLevel };
 
@@ -594,7 +594,7 @@ function Camps({ tripId, data, editable }: { tripId: string; data: TripData; edi
           <form action={A.addStop.bind(null, tripId)} onSubmit={() => setTimeout(m.onClose, 50)} className="space-y-3">
             <div><label className="label">Name</label><input name="name" className="input" required /></div>
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="label">Type</label><select name="type" className="input"><option value="boon">Boondocking</option><option value="park">Park / stop</option><option value="jeep">Jeep-only</option><option value="home">Home</option></select></div>
+              <div><label className="label">Type</label><select name="type" className="input"><option value="boon">Boondocking</option><option value="park">Park / stop</option><option value="service">Service (dump/water/hookups)</option><option value="jeep">Jeep-only</option><option value="home">Home</option></select></div>
               <div><label className="label">Tag</label><input name="tag" className="input" placeholder="Boondocking · Moab" /></div>
             </div>
             <div className="grid grid-cols-2 gap-3">
