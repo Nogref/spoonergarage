@@ -3,7 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, Check, Loader2 } from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
-import { STOP_META, routedStops, type TripData } from '@/lib/trip-types';
+import { STOP_META, routedStops, routedStopsJeep, type TripData } from '@/lib/trip-types';
+
+const RV_COLOR = '#F5A623';   // amber
+const JEEP_COLOR = '#22d3ee'; // cyan
 
 function lon2tile(lon: number, z: number) { return Math.floor(((lon + 180) / 360) * 2 ** z); }
 function lat2tile(lat: number, z: number) {
@@ -11,11 +14,46 @@ function lat2tile(lat: number, z: number) {
   return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z);
 }
 
+type Show = 'both' | 'rv' | 'jeep';
+
+/** Build the RV and Jeep route lines as layer groups (cached road geometry, or dashed straight-line fallback). */
+function buildRouteLayers(L: any, data: TripData) {
+  const rv = L.layerGroup();
+  if (data.routeGeometry && data.routeGeometry.length > 1) {
+    L.polyline(data.routeGeometry as [number, number][], { color: RV_COLOR, weight: 4, opacity: 0.9 }).addTo(rv);
+  } else {
+    const routed = routedStops(data.stops);
+    if (routed.length > 1) {
+      L.polyline(routed.map((s) => [s.lat, s.lng]), { color: RV_COLOR, weight: 3, opacity: 0.8, dashArray: '3,7' }).addTo(rv);
+      const home = data.stops.find((s) => s.type === 'home');
+      const last = routed[routed.length - 1];
+      if (home && (home.lat !== last.lat || home.lng !== last.lng)) {
+        L.polyline([[last.lat, last.lng], [home.lat, home.lng]], { color: '#8aa0b4', weight: 3, opacity: 0.7, dashArray: '8,8' }).addTo(rv);
+      }
+    }
+  }
+
+  const jeep = L.layerGroup();
+  if (data.routeGeometryJeep && data.routeGeometryJeep.length > 1) {
+    L.polyline(data.routeGeometryJeep as [number, number][], { color: JEEP_COLOR, weight: 3, opacity: 0.9 }).addTo(jeep);
+  } else {
+    const routedJ = routedStopsJeep(data.stops);
+    if (routedJ.length > 1) {
+      L.polyline(routedJ.map((s) => [s.lat, s.lng]), { color: JEEP_COLOR, weight: 2.5, opacity: 0.8, dashArray: '3,7' }).addTo(jeep);
+    }
+  }
+  return { rv, jeep };
+}
+
 export default function TripMap({ data }: { data: TripData }) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
+  const layersRef = useRef<{ rv: any; jeep: any } | null>(null);
   const [state, setState] = useState<'idle' | 'saving' | 'done'>('idle');
   const [pct, setPct] = useState(0);
+  const [show, setShow] = useState<Show>('both');
+
+  const hasJeep = !!(data.routeGeometryJeep?.length) || routedStopsJeep(data.stops).length > 1;
 
   useEffect(() => {
     let cancelled = false;
@@ -26,23 +64,10 @@ export default function TripMap({ data }: { data: TripData }) {
       mapRef.current = map;
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap contributors' }).addTo(map);
 
-      // Prefer the cached road-following route from OpenRouteService (renders offline).
-      if (data.routeGeometry && data.routeGeometry.length > 1) {
-        L.polyline(data.routeGeometry as [number, number][], { color: '#F5A623', weight: 4, opacity: 0.9 }).addTo(map);
-      } else {
-        // Fallback: dashed straight lines through the ordered "on route" stops (home + parks by default).
-        const routed = routedStops(data.stops);
-        if (routed.length > 1) {
-          const pts = routed.map((s) => [s.lat, s.lng] as [number, number]);
-          L.polyline(pts, { color: '#F5A623', weight: 3, opacity: 0.8, dashArray: '3,7' }).addTo(map);
-          // dashed return to the home stop, if there is one and it's not already the last point
-          const home = data.stops.find((s) => s.type === 'home');
-          const last = routed[routed.length - 1];
-          if (home && (home.lat !== last.lat || home.lng !== last.lng)) {
-            L.polyline([[last.lat, last.lng], [home.lat, home.lng]], { color: '#8aa0b4', weight: 3, opacity: 0.7, dashArray: '8,8' }).addTo(map);
-          }
-        }
-      }
+      const layers = buildRouteLayers(L, data);
+      layersRef.current = layers;
+      if (show === 'both' || show === 'rv') layers.rv.addTo(map);
+      if (show === 'both' || show === 'jeep') layers.jeep.addTo(map);
 
       data.stops.forEach((s) => {
         const color = STOP_META[s.type]?.color || '#888';
@@ -57,8 +82,17 @@ export default function TripMap({ data }: { data: TripData }) {
       else map.setView([39, -108], 5);
       setTimeout(() => map.invalidateSize(), 80);
     })();
-    return () => { cancelled = true; if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; } };
+    return () => { cancelled = true; if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; } layersRef.current = null; };
   }, [data]);
+
+  // Toggle route visibility without rebuilding the whole map.
+  useEffect(() => {
+    const map = mapRef.current;
+    const layers = layersRef.current;
+    if (!map || !layers) return;
+    (show === 'both' || show === 'rv') ? layers.rv.addTo(map) : map.removeLayer(layers.rv);
+    (show === 'both' || show === 'jeep') ? layers.jeep.addTo(map) : map.removeLayer(layers.jeep);
+  }, [show]);
 
   async function saveOffline() {
     const pts = data.stops.map((s) => [s.lat, s.lng] as [number, number]);
@@ -90,9 +124,27 @@ export default function TripMap({ data }: { data: TripData }) {
     setState('done');
   }
 
+  const chip = (k: Show, label: string, dot?: string) => (
+    <button
+      onClick={() => setShow(k)}
+      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${show === k ? 'bg-ink-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}
+    >
+      {dot && <span className="h-2 w-4 rounded-full" style={{ background: dot }} />}{label}
+    </button>
+  );
+
   return (
     <div className="relative">
       <div ref={ref} className="h-[70vh] w-full rounded-2xl border border-white/5" style={{ background: '#1a2530' }} />
+
+      {hasJeep && (
+        <div className="absolute left-3 top-3 z-[1000] flex items-center gap-0.5 rounded-lg bg-ink-950/85 p-1 shadow-card backdrop-blur">
+          {chip('both', 'Both')}
+          {chip('rv', 'RV', RV_COLOR)}
+          {chip('jeep', 'Jeep', JEEP_COLOR)}
+        </div>
+      )}
+
       <button
         onClick={saveOffline}
         disabled={state === 'saving'}

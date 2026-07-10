@@ -5,14 +5,14 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
   Map as MapIcon, CalendarDays, DollarSign, Receipt, CheckSquare, Tent, BookOpen,
-  Gauge, Plus, Trash2, Pencil, RotateCcw, ChevronDown, Truck, Star, ExternalLink, Route,
+  Gauge, Plus, Trash2, Pencil, RotateCcw, ChevronDown, Truck, Star, ExternalLink, Route, Compass,
 } from 'lucide-react';
 import { Modal, useModal } from '@/components/modal';
 import { ImportTripButton } from './ImportTrip';
 import { RouteEditor } from './RouteEditor';
 import { RouteControls } from './RouteControls';
 import { STATE_META } from '@/components/ui';
-import { money, STOP_META, routedStops, type TripData } from '@/lib/trip-types';
+import { money, STOP_META, routedStops, routedStopsJeep, type TripData } from '@/lib/trip-types';
 import type { VehicleReadiness } from '@/lib/trips';
 import * as A from '@/app/trips/actions';
 
@@ -61,7 +61,7 @@ export function TripView({
         <div className="space-y-3">
           {editable && (
             <div className="flex items-center justify-between">
-              <p className="text-xs text-slate-500">Amber line = your driving route along real roads. Dashed = not yet calculated.</p>
+              <p className="text-xs text-slate-500">Amber = RV route, cyan = Wrangler route. Dashed = not yet calculated. Toggle which shows on the map.</p>
               <RouteEditor tripId={meta.id} stops={data.stops} />
             </div>
           )}
@@ -447,7 +447,8 @@ function Camps({ tripId, data, editable }: { tripId: string; data: TripData; edi
   const m = useModal();
   const FILTERS = [{ k: 'all', label: 'All' }, { k: 'boon', label: '⛺ Boondocking' }, { k: 'park', label: '🏞️ Parks' }, { k: 'jeep', label: '🧭 Jeep-only' }];
   const list = data.stops.filter((s) => s.id !== 'home' && (filter === 'all' || s.type === filter));
-  const routedIds = new Set(routedStops(data.stops).map((s) => s.id));
+  const rvIds = new Set(routedStops(data.stops).map((s) => s.id));
+  const jeepIds = new Set(routedStopsJeep(data.stops).map((s) => s.id));
 
   return (
     <div className="space-y-3">
@@ -466,15 +467,20 @@ function Camps({ tripId, data, editable }: { tripId: string; data: TripData; edi
           <div key={s.id} className="card p-4">
             <div className="flex items-start justify-between gap-2">
               <span className="chip" style={{ background: color + '22', color }}>{s.tag || s.type}</span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 {editable && (
-                  <button
-                    onClick={() => A.setStopRoute(tripId, s.id, !routedIds.has(s.id)).then(() => router.refresh())}
-                    className={`chip ${routedIds.has(s.id) ? 'bg-amber/15 text-amber' : 'bg-white/5 text-slate-500'}`}
-                    title={routedIds.has(s.id) ? 'On the driving route' : 'Not on the route'}
-                  >
-                    <Route className="h-3.5 w-3.5" /> {routedIds.has(s.id) ? 'On route' : 'Off route'}
-                  </button>
+                  <>
+                    <button
+                      onClick={() => A.setStopRoute(tripId, s.id, !rvIds.has(s.id), 'rv').then(() => router.refresh())}
+                      className="chip" style={rvIds.has(s.id) ? { background: '#F5A62322', color: '#F5A623' } : { background: 'rgba(255,255,255,.05)', color: '#64748b' }}
+                      title={rvIds.has(s.id) ? 'On the RV route' : 'Add to RV route'}
+                    ><Truck className="h-3.5 w-3.5" /> RV</button>
+                    <button
+                      onClick={() => A.setStopRoute(tripId, s.id, !jeepIds.has(s.id), 'jeep').then(() => router.refresh())}
+                      className="chip" style={jeepIds.has(s.id) ? { background: '#22d3ee22', color: '#22d3ee' } : { background: 'rgba(255,255,255,.05)', color: '#64748b' }}
+                      title={jeepIds.has(s.id) ? 'On the Wrangler route' : 'Add to Wrangler route'}
+                    ><Compass className="h-3.5 w-3.5" /> Jeep</button>
+                  </>
                 )}
                 {editable && <button onClick={() => { if (confirm(`Delete "${s.name}"?`)) A.deleteStop(tripId, s.id).then(() => router.refresh()); }} className="text-slate-500 hover:text-over"><Trash2 className="h-4 w-4" /></button>}
               </div>

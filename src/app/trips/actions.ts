@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser, canEdit } from '@/lib/auth';
 import { patchTripData, parseTripData } from '@/lib/trips';
-import { emptyTrip, routedStops } from '@/lib/trip-types';
+import { emptyTrip, routedStopsFor, type RouteMode } from '@/lib/trip-types';
 import { CO_UT_AZ_TRIP } from '@/lib/trip-seed';
 
 async function assertEdit() {
@@ -202,8 +202,11 @@ export async function deleteBudgetRow(tripId: string, index: number) {
 
 // ---- Stops (map points) ----
 
-/** The cached road route no longer matches the stops — flag it so the UI prompts a recalc. */
-function markRouteStale(d: any) { if (d.routeInfo) d.routeInfo.stale = true; }
+/** The cached road routes no longer match the stops — flag both so the UI prompts a recalc. */
+function markRouteStale(d: any) {
+  if (d.routeInfo) d.routeInfo.stale = true;
+  if (d.routeInfoJeep) d.routeInfoJeep.stale = true;
+}
 
 export async function addStop(tripId: string, formData: FormData) {
   await assertEdit();
@@ -228,51 +231,63 @@ export async function deleteStop(tripId: string, stopId: string) {
   revalidatePath(`/trips/${tripId}`);
 }
 
-// ---- Route (which stops the line connects, and their order) ----
+// ---- Route (which stops each line connects, and their order) ----
 
-/** Seed explicit route flags from home+parks the first time the route is edited. */
-function ensureRouteFlags(d: any) {
-  if (!d.stops.some((s: any) => s.route === true)) {
-    for (const s of d.stops) s.route = s.type === 'home' || s.type === 'park';
+const routeKey = (mode: RouteMode) => (mode === 'jeep' ? 'routeJeep' : 'route');
+
+/** Seed explicit flags the first time a route is edited: RV → home+parks; Jeep → jeep-only spots. */
+function ensureRouteFlags(d: any, mode: RouteMode) {
+  const key = routeKey(mode);
+  if (!d.stops.some((s: any) => s[key] === true)) {
+    for (const s of d.stops) s[key] = mode === 'jeep' ? s.type === 'jeep' : (s.type === 'home' || s.type === 'park');
   }
 }
 
-export async function setStopRoute(tripId: string, stopId: string, on: boolean) {
+/** Flag the cached geometry for one mode as out of date. */
+function markRouteStaleMode(d: any, mode: RouteMode) {
+  const info = mode === 'jeep' ? d.routeInfoJeep : d.routeInfo;
+  if (info) info.stale = true;
+}
+
+export async function setStopRoute(tripId: string, stopId: string, on: boolean, mode: RouteMode = 'rv') {
   await assertEdit();
+  const key = routeKey(mode);
   await patchTripData(tripId, (d) => {
-    ensureRouteFlags(d);
+    ensureRouteFlags(d, mode);
     const s = d.stops.find((x) => x.id === stopId);
-    if (s) s.route = on;
-    markRouteStale(d);
+    if (s) (s as any)[key] = on;
+    markRouteStaleMode(d, mode);
   });
   revalidatePath(`/trips/${tripId}`);
 }
 
-export async function moveRoutedStop(tripId: string, stopId: string, dir: 'up' | 'down') {
+export async function moveRoutedStop(tripId: string, stopId: string, dir: 'up' | 'down', mode: RouteMode = 'rv') {
   await assertEdit();
+  const key = routeKey(mode);
   await patchTripData(tripId, (d) => {
-    ensureRouteFlags(d);
+    ensureRouteFlags(d, mode);
+    const on = (s: any) => s[key] === true;
     const idx = d.stops.findIndex((x) => x.id === stopId);
-    if (idx < 0 || !d.stops[idx].route) return;
+    if (idx < 0 || !on(d.stops[idx])) return;
     // find the previous/next routed stop's array index and swap
     let j = -1;
-    if (dir === 'up') { for (let k = idx - 1; k >= 0; k--) if (d.stops[k].route) { j = k; break; } }
-    else { for (let k = idx + 1; k < d.stops.length; k++) if (d.stops[k].route) { j = k; break; } }
+    if (dir === 'up') { for (let k = idx - 1; k >= 0; k--) if (on(d.stops[k])) { j = k; break; } }
+    else { for (let k = idx + 1; k < d.stops.length; k++) if (on(d.stops[k])) { j = k; break; } }
     if (j >= 0) { const t = d.stops[idx]; d.stops[idx] = d.stops[j]; d.stops[j] = t; }
-    markRouteStale(d);
+    markRouteStaleMode(d, mode);
   });
   revalidatePath(`/trips/${tripId}`);
 }
 
 // ---- Road routing (OpenRouteService) ----
 
-/** Winnebago Sunstar LX 30T + flat-towed Wrangler — biases routing toward RV-legal roads.
+/** Winnebago Sunstar LX 30T + flat-towed Wrangler — biases the RV route toward RV-legal roads.
  *  Dimensions in metres / tonnes. Override per-trip later via meta if needed. */
 const RV_RESTRICTIONS = { length: 14.0, width: 2.6, height: 3.7, weight: 12.0 };
 
 type RouteResult = { ok: true; totalMiles: number; totalMinutes: number; legs: number } | { ok: false; error: string };
 
-export async function recalcRoute(tripId: string): Promise<RouteResult> {
+export async function recalcRoute(tripId: string, mode: RouteMode = 'rv'): Promise<RouteResult> {
   await assertEdit();
   const key = process.env.ORS_API_KEY;
   if (!key) return { ok: false, error: 'No routing key set. Add ORS_API_KEY to the app’s environment (free key at openrouteservice.org), then restart the container.' };
@@ -281,22 +296,23 @@ export async function recalcRoute(tripId: string): Promise<RouteResult> {
   if (!trip) return { ok: false, error: 'Trip not found.' };
   const data = parseTripData(trip.data);
 
-  // Waypoints follow the ordered routed stops; close the loop back home if it began at home.
-  const pts = [...routedStops(data.stops)];
-  const home = data.stops.find((s) => s.type === 'home');
-  if (home && pts.length && pts[0].id === home.id && pts[pts.length - 1].id !== home.id) pts.push(home);
-  if (pts.length < 2) return { ok: false, error: 'Put at least two stops on the route first (Edit route or the Camps tab).' };
+  const pts = [...routedStopsFor(data.stops, mode)];
+  // The RV loop returns to home; the Wrangler's day-trips do not.
+  if (mode === 'rv') {
+    const home = data.stops.find((s) => s.type === 'home');
+    if (home && pts.length && pts[0].id === home.id && pts[pts.length - 1].id !== home.id) pts.push(home);
+  }
+  const label = mode === 'jeep' ? 'Wrangler' : 'RV';
+  if (pts.length < 2) return { ok: false, error: `Put at least two stops on the ${label} route first (Edit route or the Camps tab).` };
 
-  const body = {
-    coordinates: pts.map((s) => [s.lng, s.lat]),
-    geometry_simplify: true,
-    instructions: false,
-    options: { vehicle_type: 'hgv', profile_params: { restrictions: RV_RESTRICTIONS } },
-  };
+  // RV uses the heavy-vehicle profile with the coach's dimensions; the Wrangler uses a normal car profile.
+  const profile = mode === 'jeep' ? 'driving-car' : 'driving-hgv';
+  const body: any = { coordinates: pts.map((s) => [s.lng, s.lat]), geometry_simplify: true, instructions: false };
+  if (mode === 'rv') body.options = { vehicle_type: 'hgv', profile_params: { restrictions: RV_RESTRICTIONS } };
 
   let res: Response;
   try {
-    res = await fetch('https://api.openrouteservice.org/v2/directions/driving-hgv/geojson', {
+    res = await fetch(`https://api.openrouteservice.org/v2/directions/${profile}/geojson`, {
       method: 'POST',
       headers: { Authorization: key, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -324,11 +340,11 @@ export async function recalcRoute(tripId: string): Promise<RouteResult> {
   }));
   const totalMiles = legs.reduce((s, l) => s + l.miles, 0);
   const totalMinutes = legs.reduce((s, l) => s + l.minutes, 0);
+  const info = { totalMiles, totalMinutes, profile: mode === 'jeep' ? 'Wrangler (car profile)' : 'RV (truck profile)', computedAt: new Date().toISOString().slice(0, 10), stale: false };
 
   await patchTripData(tripId, (d) => {
-    d.routeGeometry = geometry;
-    d.routeLegs = legs;
-    d.routeInfo = { totalMiles, totalMinutes, profile: 'RV (truck profile)', computedAt: new Date().toISOString().slice(0, 10), stale: false };
+    if (mode === 'jeep') { d.routeGeometryJeep = geometry; d.routeLegsJeep = legs; d.routeInfoJeep = info; }
+    else { d.routeGeometry = geometry; d.routeLegs = legs; d.routeInfo = info; }
   });
   revalidatePath(`/trips/${tripId}`);
   return { ok: true, totalMiles, totalMinutes, legs: legs.length };

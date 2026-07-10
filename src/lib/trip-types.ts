@@ -12,15 +12,31 @@ export interface TripStop {
   warn?: string;
   body: string;
   approx?: boolean;
-  route?: boolean; // is this stop on the driving route line?
+  route?: boolean;      // on the RV (motorhome) route line?
+  routeJeep?: boolean;  // on the Wrangler (day-trip) route line?
 }
 
-/** The ordered list of stops that make up the driving route line.
- *  Uses explicit `route` flags; falls back to home + parks when none are set. */
+export type RouteMode = 'rv' | 'jeep';
+
+/** The ordered stops making up the RV route line.
+ *  Uses explicit `route` flags; falls back to home + parks (the base camps) when none are set. */
 export function routedStops(stops: TripStop[]): TripStop[] {
   const flagged = stops.filter((s) => s.route === true);
   if (flagged.length >= 2) return flagged;
   return stops.filter((s) => s.type === 'home' || s.type === 'park');
+}
+
+/** The ordered stops making up the Wrangler day-trip route line.
+ *  Uses explicit `routeJeep` flags; falls back to the jeep-only spots when none are set. */
+export function routedStopsJeep(stops: TripStop[]): TripStop[] {
+  const flagged = stops.filter((s) => s.routeJeep === true);
+  if (flagged.length >= 2) return flagged;
+  return stops.filter((s) => s.type === 'jeep');
+}
+
+/** Ordered stops for whichever route mode. */
+export function routedStopsFor(stops: TripStop[], mode: RouteMode): TripStop[] {
+  return mode === 'jeep' ? routedStopsJeep(stops) : routedStops(stops);
 }
 
 export interface ScheduleRow { ph: string; days: string; where: string; notes: string }
@@ -48,10 +64,15 @@ export interface TripData {
   meta: TripMeta;
   routeOutbound: [number, number][];
   routeHome: [number, number][];
-  // Cached road-following route from OpenRouteService, so it renders offline.
+  // Cached road-following routes from OpenRouteService, so they render offline.
+  // RV (motorhome, truck profile):
   routeGeometry?: [number, number][]; // [lat, lng] points along real roads
   routeLegs?: RouteLeg[];
   routeInfo?: RouteInfo;
+  // Wrangler (day-trips, car profile):
+  routeGeometryJeep?: [number, number][];
+  routeLegsJeep?: RouteLeg[];
+  routeInfoJeep?: RouteInfo;
   stops: TripStop[];
   schedule: ScheduleRow[];
   budget: BudgetRow[];
