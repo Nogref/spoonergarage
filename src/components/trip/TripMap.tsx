@@ -64,6 +64,12 @@ export default function TripMap({ data }: { data: TripData }) {
       mapRef.current = map;
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap contributors' }).addTo(map);
 
+      // Set the view FIRST — the vector renderer needs pixel bounds before any line or marker is added,
+      // otherwise Leaflet throws inside _clipPoints ("cannot read 'min'").
+      const fitPts = data.stops.map((s) => [s.lat, s.lng]);
+      if (fitPts.length) map.fitBounds(L.latLngBounds(fitPts as any).pad(0.12));
+      else map.setView([39, -108], 5);
+
       const layers = buildRouteLayers(L, data);
       layersRef.current = layers;
       if (show === 'both' || show === 'rv') layers.rv.addTo(map);
@@ -77,9 +83,6 @@ export default function TripMap({ data }: { data: TripData }) {
         const approx = s.approx ? `<br><small style="color:#888">approx pin — verify on FreeRoam/Campendium</small>` : '';
         m.bindPopup(`<h3 style="margin:0 0 5px;font-size:13.5px">${s.name}</h3>${tag}${warn}${s.body}${approx}`);
       });
-      const fitPts = data.stops.map((s) => [s.lat, s.lng]);
-      if (fitPts.length) map.fitBounds(L.latLngBounds(fitPts as any).pad(0.12));
-      else map.setView([39, -108], 5);
       setTimeout(() => map.invalidateSize(), 80);
     })();
     return () => { cancelled = true; if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; } layersRef.current = null; };
@@ -90,8 +93,15 @@ export default function TripMap({ data }: { data: TripData }) {
     const map = mapRef.current;
     const layers = layersRef.current;
     if (!map || !layers) return;
-    (show === 'both' || show === 'rv') ? layers.rv.addTo(map) : map.removeLayer(layers.rv);
-    (show === 'both' || show === 'jeep') ? layers.jeep.addTo(map) : map.removeLayer(layers.jeep);
+    const sync = (layer: any, on: boolean) => {
+      if (!layer) return;
+      try {
+        if (on && !map.hasLayer(layer)) layer.addTo(map);
+        else if (!on && map.hasLayer(layer)) map.removeLayer(layer);
+      } catch { /* map torn down mid-toggle */ }
+    };
+    sync(layers.rv, show === 'both' || show === 'rv');
+    sync(layers.jeep, show === 'both' || show === 'jeep');
   }, [show]);
 
   async function saveOffline() {
