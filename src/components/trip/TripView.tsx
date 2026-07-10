@@ -196,6 +196,7 @@ function Schedule({ tripId, data, editable }: { tripId: string; data: TripData; 
   const [edit, setEdit] = useState<number | null>(null);
   const row = edit !== null ? data.schedule[edit] : null;
   const action = edit !== null ? A.updateScheduleRow.bind(null, tripId, edit) : A.addScheduleRow.bind(null, tripId);
+  const bases = data.stops.filter((s) => !s.groupId);
 
   return (
     <section className="card p-5">
@@ -204,22 +205,40 @@ function Schedule({ tripId, data, editable }: { tripId: string; data: TripData; 
         {editable && <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={() => { setEdit(null); m.setOpen(true); }}><Plus className="h-3.5 w-3.5" /> Add</button>}
       </div>
       <div className="divide-y divide-white/5">
-        {data.schedule.map((r, i) => (
-          <div key={i} className="flex gap-3 py-3">
-            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-ink-800 text-sm font-bold text-amber">{r.ph}</div>
-            <div className="min-w-0 flex-1">
-              <div className="text-xs text-slate-500">{r.days}</div>
-              <div className="font-semibold text-slate-100">{r.where}</div>
-              {r.notes && <div className="mt-0.5 text-sm text-slate-400">{r.notes}</div>}
-            </div>
-            {editable && (
-              <div className="flex shrink-0 items-start gap-1">
-                <button onClick={() => { setEdit(i); m.setOpen(true); }} className="btn-ghost !px-2 !py-1.5"><Pencil className="h-3.5 w-3.5" /></button>
-                <button onClick={() => { if (confirm('Delete this phase?')) A.deleteScheduleRow(tripId, i).then(() => router.refresh()); }} className="btn-ghost !px-2 !py-1.5 text-slate-400 hover:text-over"><Trash2 className="h-3.5 w-3.5" /></button>
+        {data.schedule.map((r, i) => {
+          const base = r.stopId ? bases.find((b) => b.id === r.stopId) : undefined;
+          const places = base ? data.stops.filter((s) => s.groupId === base.id) : [];
+          const color = base ? STOP_META[base.type]?.color : undefined;
+          return (
+            <div key={i} className="flex gap-3 py-3">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-ink-800 text-sm font-bold text-amber">{r.ph}</div>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs text-slate-500">{r.days}</div>
+                <div className="flex items-center gap-1.5 font-semibold text-slate-100">
+                  {color && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />}
+                  <span className="min-w-0 truncate">{r.where}</span>
+                </div>
+                {r.notes && <div className="mt-0.5 text-sm text-slate-400">{r.notes}</div>}
+                {base && (
+                  <div className="mt-1.5 rounded-lg border border-white/5 bg-ink-900/50 px-2.5 py-1.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Base camp · {base.name}</div>
+                    {places.length > 0 && <div className="mt-0.5 text-xs text-slate-400">{places.length} {places.length === 1 ? 'place' : 'places'}: {places.slice(0, 8).map((p) => p.name).join(' · ')}{places.length > 8 ? ' …' : ''}</div>}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        ))}
+              {editable && (
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <div className="flex flex-col">
+                    <button disabled={i === 0} onClick={() => A.moveScheduleRow(tripId, i, 'up').then(() => router.refresh())} className="text-slate-500 hover:text-slate-200 disabled:opacity-25" title="Move up"><ChevronUp className="h-4 w-4" /></button>
+                    <button disabled={i === data.schedule.length - 1} onClick={() => A.moveScheduleRow(tripId, i, 'down').then(() => router.refresh())} className="text-slate-500 hover:text-slate-200 disabled:opacity-25" title="Move down"><ChevronDown className="h-4 w-4" /></button>
+                  </div>
+                  <button onClick={() => { setEdit(i); m.setOpen(true); }} className="btn-ghost !px-2 !py-1.5"><Pencil className="h-3.5 w-3.5" /></button>
+                  <button onClick={() => { if (confirm('Delete this phase?')) A.deleteScheduleRow(tripId, i).then(() => router.refresh()); }} className="btn-ghost !px-2 !py-1.5 text-slate-400 hover:text-over"><Trash2 className="h-3.5 w-3.5" /></button>
+                </div>
+              )}
+            </div>
+          );
+        })}
         {data.schedule.length === 0 && <p className="py-3 text-sm text-slate-500">No schedule yet. Add your first phase.</p>}
       </div>
       {editable && (
@@ -229,7 +248,14 @@ function Schedule({ tripId, data, editable }: { tripId: string; data: TripData; 
               <div><label className="label">Phase #</label><input name="ph" defaultValue={row?.ph ?? ''} className="input" placeholder="1" /></div>
               <div><label className="label">Days</label><input name="days" defaultValue={row?.days ?? ''} className="input" placeholder="Aug 20–24 (~5)" /></div>
             </div>
-            <div><label className="label">Where</label><input name="where" defaultValue={row?.where ?? ''} className="input" required /></div>
+            <div>
+              <label className="label">Base camp (optional)</label>
+              <select name="stopId" defaultValue={row?.stopId ?? ''} className="input">
+                <option value="">— none —</option>
+                {bases.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </div>
+            <div><label className="label">Where</label><input name="where" defaultValue={row?.where ?? ''} className="input" placeholder="Leave blank to use the base camp’s name" /></div>
             <div><label className="label">Notes</label><input name="notes" defaultValue={row?.notes ?? ''} className="input" /></div>
             <button className="btn-primary btn-lg w-full">{row ? 'Save' : 'Add'}</button>
           </form>

@@ -21,6 +21,7 @@ function buildRouteLayers(L: any, data: TripData) {
   const rv = L.layerGroup();
   if (data.routeGeometry && data.routeGeometry.length > 1) {
     L.polyline(data.routeGeometry as [number, number][], { color: RV_COLOR, weight: 4, opacity: 0.9 }).addTo(rv);
+    for (const c of data.routeConnectors || []) L.polyline(c, { color: RV_COLOR, weight: 2, opacity: 0.8, dashArray: '2,6' }).addTo(rv);
   } else {
     const routed = routedStops(data.stops);
     if (routed.length > 1) {
@@ -39,6 +40,7 @@ function buildRouteLayers(L: any, data: TripData) {
   if (groups.length) {
     for (const g of groups) {
       if (g.geometry && g.geometry.length > 1) L.polyline(g.geometry as [number, number][], { color: JEEP_COLOR, weight: 3, opacity: 0.9 }).addTo(jeep);
+      for (const c of g.connectors || []) L.polyline(c, { color: JEEP_COLOR, weight: 2, opacity: 0.8, dashArray: '2,6' }).addTo(jeep);
     }
   } else {
     // Fallback before calculating: dashed straight base → its jeep stops → back to base, per base.

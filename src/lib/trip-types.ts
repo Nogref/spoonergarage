@@ -53,7 +53,10 @@ export function jeepBases(stops: TripStop[]): TripStop[] {
   return stops.filter((b) => !b.groupId && jeepStopsForBase(stops, b.id).length > 0);
 }
 
-export interface ScheduleRow { ph: string; days: string; where: string; notes: string }
+export interface ScheduleRow { ph: string; days: string; where: string; notes: string; stopId?: string }
+
+/** A dotted tether: [pointOnRoad, actualOffGridCoord]. */
+export type Connector = [[number, number], [number, number]];
 export interface BudgetRow { cat: string; amount: number; note?: string }
 export interface ChecklistSection { section: string; items: string[] }
 export interface ReferenceBlock { h: string; rows: [string, string][] }
@@ -82,6 +85,7 @@ export interface RouteGroup {
   legs: RouteLeg[];
   totalMiles: number;
   totalMinutes: number;
+  connectors?: Connector[]; // dotted tethers to off-grid stops on this loop
 }
 
 export interface TripData {
@@ -93,6 +97,7 @@ export interface TripData {
   routeGeometry?: [number, number][]; // [lat, lng] points along real roads
   routeLegs?: RouteLeg[];
   routeInfo?: RouteInfo;
+  routeConnectors?: Connector[]; // dotted tethers to off-grid RV stops
   // Wrangler (day-trips, car profile) — one loop per base camp, so day-trips route from where you're parked:
   routeJeepGroups?: RouteGroup[];
   routeInfoJeep?: RouteInfo; // aggregate across all day-trip loops (+ stale flag)

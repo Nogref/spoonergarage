@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser, canEdit } from '@/lib/auth';
 import { patchTripData, parseTripData } from '@/lib/trips';
-import { emptyTrip, routedStops, jeepBases, jeepStopsForBase, type RouteMode, type RouteLeg, type RouteGroup, type TripStop } from '@/lib/trip-types';
+import { emptyTrip, routedStops, jeepBases, jeepStopsForBase, type RouteMode, type RouteLeg, type RouteGroup, type TripStop, type Connector } from '@/lib/trip-types';
 import { CO_UT_AZ_TRIP } from '@/lib/trip-seed';
 
 async function assertEdit() {
@@ -167,20 +167,46 @@ export async function setCampLog(tripId: string, stopId: string, field: 'visited
 export async function addScheduleRow(tripId: string, formData: FormData) {
   await assertEdit();
   await patchTripData(tripId, (d) => {
-    d.schedule.push({ ph: str(formData, 'ph') || String(d.schedule.length + 1), days: str(formData, 'days'), where: str(formData, 'where'), notes: str(formData, 'notes') });
+    const stopId = str(formData, 'stopId') || undefined;
+    const base = stopId ? d.stops.find((s) => s.id === stopId) : undefined;
+    d.schedule.push({
+      ph: str(formData, 'ph') || String(d.schedule.length + 1),
+      days: str(formData, 'days'),
+      where: str(formData, 'where') || base?.name || '',
+      notes: str(formData, 'notes'),
+      stopId,
+    });
   });
   revalidatePath(`/trips/${tripId}`);
 }
 export async function updateScheduleRow(tripId: string, index: number, formData: FormData) {
   await assertEdit();
   await patchTripData(tripId, (d) => {
-    if (d.schedule[index]) d.schedule[index] = { ph: str(formData, 'ph'), days: str(formData, 'days'), where: str(formData, 'where'), notes: str(formData, 'notes') };
+    if (!d.schedule[index]) return;
+    const stopId = str(formData, 'stopId') || undefined;
+    const base = stopId ? d.stops.find((s) => s.id === stopId) : undefined;
+    d.schedule[index] = {
+      ph: str(formData, 'ph'),
+      days: str(formData, 'days'),
+      where: str(formData, 'where') || base?.name || '',
+      notes: str(formData, 'notes'),
+      stopId,
+    };
   });
   revalidatePath(`/trips/${tripId}`);
 }
 export async function deleteScheduleRow(tripId: string, index: number) {
   await assertEdit();
   await patchTripData(tripId, (d) => { d.schedule.splice(index, 1); });
+  revalidatePath(`/trips/${tripId}`);
+}
+export async function moveScheduleRow(tripId: string, index: number, dir: 'up' | 'down') {
+  await assertEdit();
+  await patchTripData(tripId, (d) => {
+    const j = dir === 'up' ? index - 1 : index + 1;
+    if (j < 0 || j >= d.schedule.length) return;
+    const t = d.schedule[index]; d.schedule[index] = d.schedule[j]; d.schedule[j] = t;
+  });
   revalidatePath(`/trips/${tripId}`);
 }
 
@@ -374,17 +400,26 @@ export async function moveRoutedStop(tripId: string, stopId: string, dir: 'up' |
 const RV_RESTRICTIONS = { length: 14.0, width: 2.6, height: 3.7, weight: 12.0 };
 
 type RouteResult = { ok: true; totalMiles: number; totalMinutes: number; legs: number; skipped: string[]; groups?: number } | { ok: false; error: string };
-type OrsOk = { ok: true; geometry: [number, number][]; legs: RouteLeg[]; totalMiles: number; totalMinutes: number; skipped: string[] };
-type OrsErr = { ok: false; error: string };
+type OrsOk = { ok: true; geometry: [number, number][]; legs: RouteLeg[]; totalMiles: number; totalMinutes: number; skipped: string[]; connectors: Connector[] };
+type OrsErr = { ok: false; error: string; reason: 'network' | 'http' | 'unroutable' };
 
-/** Call OpenRouteService for one ordered list of stops. Unroutable off-grid pins (ORS error 2010)
- *  are dropped and the request retried, so a single bad 4x4 point never fails the whole leg. */
+const M_PER_MILE = 1609.34;
+
+/** Nearest vertex on the route geometry to a point — where the drivable route gets closest. */
+function nearestOnGeom(geom: [number, number][], lat: number, lng: number): [number, number] {
+  let best = geom[0]; let bd = Infinity;
+  for (const p of geom) { const d = (p[0] - lat) ** 2 + (p[1] - lng) ** 2; if (d < bd) { bd = d; best = p; } }
+  return best;
+}
+
+/** Call OpenRouteService for one ordered list of stops. Unroutable off-grid pins (ORS error 2010) are
+ *  dropped, retried, and returned as dotted "connectors" from the nearest road point to the real coord. */
 async function orsDirections(profile: string, ptsIn: TripStop[], rvOptions: any, key: string): Promise<OrsOk | OrsErr> {
   const pts = [...ptsIn];
-  const skipped: string[] = [];
+  const dropped: TripStop[] = [];
   let feat: any = null;
   for (let attempt = 0; attempt <= ptsIn.length && pts.length >= 2; attempt++) {
-    const body: any = { coordinates: pts.map((s) => [s.lng, s.lat]), geometry_simplify: true, instructions: false, radiuses: pts.map(() => 350) };
+    const body: any = { coordinates: pts.map((s) => [s.lng, s.lat]), geometry_simplify: true, instructions: true, radiuses: pts.map(() => 350) };
     if (rvOptions) body.options = rvOptions;
 
     let res: Response;
@@ -395,7 +430,7 @@ async function orsDirections(profile: string, ptsIn: TripStop[], rvOptions: any,
         body: JSON.stringify(body),
       });
     } catch {
-      return { ok: false, error: 'Could not reach the routing service — check the server’s internet access.' };
+      return { ok: false, error: 'Could not reach the routing service — check the server’s internet access.', reason: 'network' };
     }
 
     if (res.ok) { const json: any = await res.json().catch(() => null); feat = json?.features?.[0]; break; }
@@ -404,25 +439,30 @@ async function orsDirections(profile: string, ptsIn: TripStop[], rvOptions: any,
     let code: number | null = null; let badIdx: number | null = null;
     try { const j = JSON.parse(txt); code = j?.error?.code ?? null; const mm = /coordinate (\d+)/.exec(j?.error?.message || ''); if (mm) badIdx = parseInt(mm[1], 10); } catch { /* not JSON */ }
     if (code === 2010 && badIdx !== null && badIdx >= 0 && badIdx < pts.length && pts.length > 2) {
-      const dropped = pts.splice(badIdx, 1)[0];
-      if (dropped && !skipped.includes(dropped.name)) skipped.push(dropped.name);
+      const d = pts.splice(badIdx, 1)[0];
+      if (d && !dropped.some((x) => x.id === d.id)) dropped.push(d);
       continue;
     }
-    return { ok: false, error: `Routing failed (${res.status}). ${txt.slice(0, 160)}` };
+    return { ok: false, error: `Routing failed (${res.status}). ${txt.slice(0, 160)}`, reason: 'http' };
   }
 
   const coords: number[][] = feat?.geometry?.coordinates || [];
-  if (!feat || coords.length < 2) return { ok: false, error: 'Couldn’t build a route — too many of these stops are off-grid with no nearby road.' };
+  if (!feat || coords.length < 2) return { ok: false, error: 'Couldn’t build a route — too many of these stops are off-grid with no nearby road.', reason: 'unroutable' };
 
   const geometry: [number, number][] = coords.map((c) => [c[1], c[0]]);
   const segs: any[] = feat.properties?.segments || [];
   const legs: RouteLeg[] = segs.map((sg, i) => ({
     from: pts[i]?.name || '',
     to: pts[i + 1]?.name || '',
-    miles: Math.round((sg.distance || 0) / 1609.34),
+    miles: Math.round((sg.distance || 0) / M_PER_MILE),
     minutes: Math.round((sg.duration || 0) / 60),
   }));
-  return { ok: true, geometry, legs, totalMiles: legs.reduce((s, l) => s + l.miles, 0), totalMinutes: legs.reduce((s, l) => s + l.minutes, 0), skipped };
+  // Totals come from the route summary (always present), not summed rounded legs — this is the zero-miles fix.
+  const summary = feat.properties?.summary || {};
+  const totalMiles = Math.round((summary.distance || legs.reduce((s, l) => s + l.miles * M_PER_MILE, 0)) / M_PER_MILE);
+  const totalMinutes = Math.round((summary.duration || legs.reduce((s, l) => s + l.minutes * 60, 0)) / 60);
+  const connectors: Connector[] = dropped.map((d) => [nearestOnGeom(geometry, d.lat, d.lng), [d.lat, d.lng]]);
+  return { ok: true, geometry, legs, totalMiles, totalMinutes, skipped: dropped.map((d) => d.name), connectors };
 }
 
 export async function recalcRoute(tripId: string, mode: RouteMode = 'rv'): Promise<RouteResult> {
@@ -447,9 +487,17 @@ export async function recalcRoute(tripId: string, mode: RouteMode = 'rv'): Promi
       const kids = jeepStopsForBase(data.stops, base.id);
       const loop = [base, ...kids, base]; // out through the day-trips and back to camp
       const r = await orsDirections('driving-car', loop, null, key);
-      if (!r.ok) { skipped.push(...kids.map((k) => k.name)); continue; }
-      r.skipped.forEach((n) => { if (!skipped.includes(n)) skipped.push(n); });
-      groups.push({ baseId: base.id, baseName: base.name, geometry: r.geometry, legs: r.legs, totalMiles: r.totalMiles, totalMinutes: r.totalMinutes });
+      if (r.ok) {
+        r.skipped.forEach((n) => { if (!skipped.includes(n)) skipped.push(n); });
+        groups.push({ baseId: base.id, baseName: base.name, geometry: r.geometry, legs: r.legs, totalMiles: r.totalMiles, totalMinutes: r.totalMinutes, connectors: r.connectors });
+      } else if (r.reason === 'unroutable') {
+        // No drivable loop (all day-trips off-grid). Keep the base pin and dot straight to each spot.
+        const connectors: Connector[] = kids.map((k) => [[base.lat, base.lng], [k.lat, k.lng]]);
+        groups.push({ baseId: base.id, baseName: base.name, geometry: [], legs: [], totalMiles: 0, totalMinutes: 0, connectors });
+        kids.forEach((k) => { if (!skipped.includes(k.name)) skipped.push(k.name); });
+      } else {
+        return { ok: false, error: r.error }; // network/http failure — surface it
+      }
     }
     if (groups.length === 0) return { ok: false, error: 'Couldn’t route any day-trip loops — the tagged spots are all off-grid with no nearby road.' };
 
@@ -470,11 +518,12 @@ export async function recalcRoute(tripId: string, mode: RouteMode = 'rv'): Promi
   if (pts.length < 2) return { ok: false, error: 'Put at least two stops on the RV route first (Edit route or the Camps tab).' };
 
   const r = await orsDirections('driving-hgv', pts, { vehicle_type: 'hgv', profile_params: { restrictions: RV_RESTRICTIONS } }, key);
-  if (!r.ok) return r;
+  if (!r.ok) return { ok: false, error: r.error };
 
   await patchTripData(tripId, (d) => {
     d.routeGeometry = r.geometry;
     d.routeLegs = r.legs;
+    d.routeConnectors = r.connectors;
     d.routeInfo = { totalMiles: r.totalMiles, totalMinutes: r.totalMinutes, profile: 'RV (truck profile)', computedAt: today, stale: false };
   });
   revalidatePath(`/trips/${tripId}`);
