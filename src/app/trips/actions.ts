@@ -226,6 +226,26 @@ export async function addStop(tripId: string, formData: FormData) {
   });
   revalidatePath(`/trips/${tripId}`);
 }
+export async function updateStop(tripId: string, stopId: string, formData: FormData) {
+  await assertEdit();
+  await patchTripData(tripId, (d) => {
+    const s = d.stops.find((x) => x.id === stopId);
+    if (!s) return;
+    const name = str(formData, 'name');
+    const lat = num(formData, 'lat');
+    const lng = num(formData, 'lng');
+    if (name) s.name = name;
+    if (str(formData, 'type')) s.type = str(formData, 'type') as any;
+    if (lat) s.lat = lat;
+    if (lng) s.lng = lng;
+    s.tag = str(formData, 'tag') || undefined;
+    s.body = str(formData, 'body') || '';
+    s.warn = str(formData, 'warn') || undefined;
+    markRouteStale(d); // type/coords may have moved — flag routes for recalc
+  });
+  revalidatePath(`/trips/${tripId}`);
+}
+
 export async function deleteStop(tripId: string, stopId: string) {
   await assertEdit();
   await patchTripData(tripId, (d) => {

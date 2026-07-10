@@ -450,6 +450,7 @@ function StopCard({
   nested?: boolean; childCount?: number; collapsed?: boolean; onToggle?: () => void;
 }) {
   const router = useRouter();
+  const editM = useModal();
   const log = data.campLog[s.id] || {};
   const color = STOP_META[s.type]?.color || '#888';
   const groupOpts = bases.filter((b) => b.id !== s.id);
@@ -478,7 +479,8 @@ function StopCard({
                 className="chip" style={jeepIds.has(s.id) ? { background: '#22d3ee22', color: '#22d3ee' } : { background: 'rgba(255,255,255,.05)', color: '#64748b' }}
                 title={jeepIds.has(s.id) ? 'On the Wrangler route' : 'Add to Wrangler route'}
               ><Compass className="h-3.5 w-3.5" /> Jeep</button>
-              <button onClick={() => { if (confirm(`Delete "${s.name}"?`)) A.deleteStop(tripId, s.id).then(() => router.refresh()); }} className="text-slate-500 hover:text-over"><Trash2 className="h-4 w-4" /></button>
+              <button onClick={() => editM.setOpen(true)} className="text-slate-500 hover:text-slate-200" title="Edit place"><Pencil className="h-4 w-4" /></button>
+              <button onClick={() => { if (confirm(`Delete "${s.name}"?`)) A.deleteStop(tripId, s.id).then(() => router.refresh()); }} className="text-slate-500 hover:text-over" title="Delete place"><Trash2 className="h-4 w-4" /></button>
             </>
           )}
         </div>
@@ -512,6 +514,33 @@ function StopCard({
             {groupOpts.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         </div>
+      )}
+
+      {editable && (
+        <Modal open={editM.open} onClose={editM.onClose} title="Edit place">
+          <form action={A.updateStop.bind(null, tripId, s.id)} onSubmit={() => setTimeout(editM.onClose, 50)} className="space-y-3">
+            <div><label className="label">Name</label><input name="name" defaultValue={s.name} className="input" required /></div>
+            <div className="grid grid-cols-2 gap-3">
+              <div><label className="label">Type</label>
+                <select name="type" defaultValue={s.type} className="input">
+                  <option value="boon">Boondocking</option>
+                  <option value="park">Park / stop</option>
+                  <option value="service">Service (dump/water/hookups)</option>
+                  <option value="jeep">Jeep-only</option>
+                  <option value="home">Home</option>
+                </select>
+              </div>
+              <div><label className="label">Tag</label><input name="tag" defaultValue={s.tag ?? ''} className="input" placeholder="Boondocking · Moab" /></div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div><label className="label">Latitude</label><input name="lat" inputMode="decimal" defaultValue={s.lat} className="input" /></div>
+              <div><label className="label">Longitude</label><input name="lng" inputMode="decimal" defaultValue={s.lng} className="input" /></div>
+            </div>
+            <div><label className="label">Notes</label><input name="body" defaultValue={s.body ?? ''} className="input" /></div>
+            <div><label className="label">Warning (optional)</label><input name="warn" defaultValue={s.warn ?? ''} className="input" /></div>
+            <button className="btn-primary btn-lg w-full">Save</button>
+          </form>
+        </Modal>
       )}
     </div>
   );
