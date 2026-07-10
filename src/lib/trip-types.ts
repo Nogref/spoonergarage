@@ -14,6 +14,7 @@ export interface TripStop {
   approx?: boolean;
   route?: boolean;      // on the RV (motorhome) route line?
   routeJeep?: boolean;  // on the Wrangler (day-trip) route line?
+  groupId?: string;     // base camp this place is nested under (its parent stop's id)
 }
 
 export type RouteMode = 'rv' | 'jeep';

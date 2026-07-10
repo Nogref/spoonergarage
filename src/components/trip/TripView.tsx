@@ -12,7 +12,7 @@ import { ImportTripButton } from './ImportTrip';
 import { RouteEditor } from './RouteEditor';
 import { RouteControls } from './RouteControls';
 import { STATE_META } from '@/components/ui';
-import { money, STOP_META, routedStops, routedStopsJeep, type TripData } from '@/lib/trip-types';
+import { money, STOP_META, routedStops, routedStopsJeep, type TripData, type TripStop } from '@/lib/trip-types';
 import type { VehicleReadiness } from '@/lib/trips';
 import * as A from '@/app/trips/actions';
 
@@ -441,71 +441,153 @@ function Packing({ tripId, data, editable }: { tripId: string; data: TripData; e
 }
 
 /* ---------------- Camps ---------------- */
+function StopCard({
+  tripId, s, data, editable, rvIds, jeepIds, bases,
+  nested = false, childCount = 0, collapsed = false, onToggle,
+}: {
+  tripId: string; s: TripStop; data: TripData; editable: boolean;
+  rvIds: Set<string>; jeepIds: Set<string>; bases: TripStop[];
+  nested?: boolean; childCount?: number; collapsed?: boolean; onToggle?: () => void;
+}) {
+  const router = useRouter();
+  const log = data.campLog[s.id] || {};
+  const color = STOP_META[s.type]?.color || '#888';
+  const groupOpts = bases.filter((b) => b.id !== s.id);
+
+  return (
+    <div className={`card p-4 ${nested ? '!bg-ink-900/60' : ''}`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="chip" style={{ background: color + '22', color }}>{s.tag || s.type}</span>
+          {childCount > 0 && onToggle && (
+            <button onClick={onToggle} className="chip bg-white/5 text-slate-300" title={collapsed ? 'Show nested places' : 'Hide nested places'}>
+              <ChevronDown className={`h-3.5 w-3.5 transition ${collapsed ? '-rotate-90' : ''}`} /> {childCount} nested
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5">
+          {editable && (
+            <>
+              <button
+                onClick={() => A.setStopRoute(tripId, s.id, !rvIds.has(s.id), 'rv').then(() => router.refresh())}
+                className="chip" style={rvIds.has(s.id) ? { background: '#F5A62322', color: '#F5A623' } : { background: 'rgba(255,255,255,.05)', color: '#64748b' }}
+                title={rvIds.has(s.id) ? 'On the RV route' : 'Add to RV route'}
+              ><Truck className="h-3.5 w-3.5" /> RV</button>
+              <button
+                onClick={() => A.setStopRoute(tripId, s.id, !jeepIds.has(s.id), 'jeep').then(() => router.refresh())}
+                className="chip" style={jeepIds.has(s.id) ? { background: '#22d3ee22', color: '#22d3ee' } : { background: 'rgba(255,255,255,.05)', color: '#64748b' }}
+                title={jeepIds.has(s.id) ? 'On the Wrangler route' : 'Add to Wrangler route'}
+              ><Compass className="h-3.5 w-3.5" /> Jeep</button>
+              <button onClick={() => { if (confirm(`Delete "${s.name}"?`)) A.deleteStop(tripId, s.id).then(() => router.refresh()); }} className="text-slate-500 hover:text-over"><Trash2 className="h-4 w-4" /></button>
+            </>
+          )}
+        </div>
+      </div>
+      <h3 className="mt-1.5 font-bold text-slate-100">{s.name}</h3>
+      {s.warn && <p className="mt-1 text-sm text-soon">⚠️ {s.warn}</p>}
+      <p className="mt-1 text-sm text-slate-400">{s.body}</p>
+      <p className="mt-1.5 text-xs text-slate-600">{s.lat.toFixed(4)}, {s.lng.toFixed(4)}{s.approx ? ' · approx' : ''} · <a href={`https://www.google.com/maps?q=${s.lat},${s.lng}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-amber">open in maps <ExternalLink className="h-3 w-3" /></a></p>
+      {editable && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-white/5 pt-3">
+          <button onClick={() => A.setCampLog(tripId, s.id, 'visited', !log.visited).then(() => router.refresh())} className={`chip ${log.visited ? 'bg-good/15 text-good' : 'bg-white/5 text-slate-400'}`}>{log.visited ? '✓ visited' : 'mark visited'}</button>
+          <div className="flex items-center gap-0.5">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <button key={n} onClick={() => A.setCampLog(tripId, s.id, 'rating', String(n)).then(() => router.refresh())}>
+                <Star className={`h-4 w-4 ${Number(log.rating) >= n ? 'fill-amber text-amber' : 'text-slate-600'}`} />
+              </button>
+            ))}
+          </div>
+          <input defaultValue={log.note || ''} placeholder="your notes…" onBlur={(e) => { if (e.target.value !== (log.note || '')) A.setCampLog(tripId, s.id, 'note', e.target.value).then(() => router.refresh()); }} className="input !mb-0 flex-1 !py-2 text-sm" />
+        </div>
+      )}
+      {editable && groupOpts.length > 0 && (
+        <div className="mt-2 flex items-center gap-2 text-xs">
+          <span className="shrink-0 text-slate-500">Group under</span>
+          <select
+            value={s.groupId || ''}
+            onChange={(e) => A.setStopGroup(tripId, s.id, e.target.value || null).then(() => router.refresh())}
+            className="input !mb-0 !py-1.5 text-xs"
+          >
+            <option value="">— none (own base) —</option>
+            {groupOpts.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Camps({ tripId, data, editable }: { tripId: string; data: TripData; editable: boolean }) {
   const router = useRouter();
-  const [filter, setFilter] = useState<string>('boon');
   const m = useModal();
-  const FILTERS = [{ k: 'all', label: 'All' }, { k: 'boon', label: '⛺ Boondocking' }, { k: 'park', label: '🏞️ Parks' }, { k: 'jeep', label: '🧭 Jeep-only' }];
-  const list = data.stops.filter((s) => s.id !== 'home' && (filter === 'all' || s.type === filter));
   const rvIds = new Set(routedStops(data.stops).map((s) => s.id));
   const jeepIds = new Set(routedStopsJeep(data.stops).map((s) => s.id));
+  const topLevel = data.stops.filter((s) => !s.groupId);
+  const anyGrouped = data.stops.some((s) => s.groupId);
+  const [view, setView] = useState<'grouped' | 'type'>(anyGrouped ? 'grouped' : 'type');
+  const [filter, setFilter] = useState<string>('all');
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const toggle = (id: string) => setCollapsed((c) => ({ ...c, [id]: !c[id] }));
+
+  const FILTERS = [{ k: 'all', label: 'All' }, { k: 'boon', label: '⛺ Boondocking' }, { k: 'park', label: '🏞️ Parks' }, { k: 'jeep', label: '🧭 Jeep-only' }];
+  const flat = data.stops.filter((s) => s.id !== 'home' && (filter === 'all' || s.type === filter));
+  const cardProps = { tripId, data, editable, rvIds, jeepIds, bases: topLevel };
+
+  async function doAutoGroup() {
+    await A.autoGroupStops(tripId);
+    setView('grouped');
+    router.refresh();
+  }
+
+  const viewTab = (k: 'grouped' | 'type', label: string) => (
+    <button onClick={() => setView(k)} className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition ${view === k ? 'bg-amber text-ink-950' : 'text-slate-400 hover:text-slate-200'}`}>{label}</button>
+  );
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <div className="flex flex-wrap gap-1.5">
-          {FILTERS.map((f) => (
-            <button key={f.k} onClick={() => setFilter(f.k)} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${f.k === filter ? 'border-amber text-white' : 'border-white/10 text-slate-400'}`}>{f.label}</button>
-          ))}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex gap-1 rounded-xl border border-white/5 bg-ink-850 p-1">
+          {viewTab('grouped', 'Grouped')}
+          {viewTab('type', 'By type')}
         </div>
-        {editable && <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={() => m.setOpen(true)}><Plus className="h-3.5 w-3.5" /> Add place</button>}
+        <div className="flex items-center gap-2">
+          {editable && view === 'grouped' && <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={doAutoGroup} title="Nest each place under its nearest region base"><Route className="h-3.5 w-3.5" /> Auto-group</button>}
+          {editable && <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={() => m.setOpen(true)}><Plus className="h-3.5 w-3.5" /> Add place</button>}
+        </div>
       </div>
-      {list.map((s) => {
-        const log = data.campLog[s.id] || {};
-        const color = STOP_META[s.type]?.color || '#888';
-        return (
-          <div key={s.id} className="card p-4">
-            <div className="flex items-start justify-between gap-2">
-              <span className="chip" style={{ background: color + '22', color }}>{s.tag || s.type}</span>
-              <div className="flex items-center gap-1.5">
-                {editable && (
-                  <>
-                    <button
-                      onClick={() => A.setStopRoute(tripId, s.id, !rvIds.has(s.id), 'rv').then(() => router.refresh())}
-                      className="chip" style={rvIds.has(s.id) ? { background: '#F5A62322', color: '#F5A623' } : { background: 'rgba(255,255,255,.05)', color: '#64748b' }}
-                      title={rvIds.has(s.id) ? 'On the RV route' : 'Add to RV route'}
-                    ><Truck className="h-3.5 w-3.5" /> RV</button>
-                    <button
-                      onClick={() => A.setStopRoute(tripId, s.id, !jeepIds.has(s.id), 'jeep').then(() => router.refresh())}
-                      className="chip" style={jeepIds.has(s.id) ? { background: '#22d3ee22', color: '#22d3ee' } : { background: 'rgba(255,255,255,.05)', color: '#64748b' }}
-                      title={jeepIds.has(s.id) ? 'On the Wrangler route' : 'Add to Wrangler route'}
-                    ><Compass className="h-3.5 w-3.5" /> Jeep</button>
-                  </>
-                )}
-                {editable && <button onClick={() => { if (confirm(`Delete "${s.name}"?`)) A.deleteStop(tripId, s.id).then(() => router.refresh()); }} className="text-slate-500 hover:text-over"><Trash2 className="h-4 w-4" /></button>}
-              </div>
-            </div>
-            <h3 className="mt-1.5 font-bold text-slate-100">{s.name}</h3>
-            {s.warn && <p className="mt-1 text-sm text-soon">⚠️ {s.warn}</p>}
-            <p className="mt-1 text-sm text-slate-400">{s.body}</p>
-            <p className="mt-1.5 text-xs text-slate-600">{s.lat.toFixed(4)}, {s.lng.toFixed(4)}{s.approx ? ' · approx' : ''} · <a href={`https://www.google.com/maps?q=${s.lat},${s.lng}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-amber">open in maps <ExternalLink className="h-3 w-3" /></a></p>
-            {editable && (
-              <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-white/5 pt-3">
-                <button onClick={() => A.setCampLog(tripId, s.id, 'visited', !log.visited).then(() => router.refresh())} className={`chip ${log.visited ? 'bg-good/15 text-good' : 'bg-white/5 text-slate-400'}`}>{log.visited ? '✓ visited' : 'mark visited'}</button>
-                <div className="flex items-center gap-0.5">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button key={n} onClick={() => A.setCampLog(tripId, s.id, 'rating', String(n)).then(() => router.refresh())}>
-                      <Star className={`h-4 w-4 ${Number(log.rating) >= n ? 'fill-amber text-amber' : 'text-slate-600'}`} />
-                    </button>
-                  ))}
-                </div>
-                <input defaultValue={log.note || ''} placeholder="your notes…" onBlur={(e) => { if (e.target.value !== (log.note || '')) A.setCampLog(tripId, s.id, 'note', e.target.value).then(() => router.refresh()); }} className="input !mb-0 flex-1 !py-2 text-sm" />
-              </div>
-            )}
+
+      {view === 'type' ? (
+        <>
+          <div className="flex flex-wrap gap-1.5">
+            {FILTERS.map((f) => (
+              <button key={f.k} onClick={() => setFilter(f.k)} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${f.k === filter ? 'border-amber text-white' : 'border-white/10 text-slate-400'}`}>{f.label}</button>
+            ))}
           </div>
-        );
-      })}
-      {list.length === 0 && <p className="card p-5 text-sm text-slate-500">No places in this filter yet.</p>}
+          {flat.map((s) => <StopCard key={s.id} s={s} {...cardProps} />)}
+          {flat.length === 0 && <p className="card p-5 text-sm text-slate-500">No places in this filter yet.</p>}
+        </>
+      ) : (
+        <>
+          {editable && !anyGrouped && topLevel.length > 2 && (
+            <p className="card p-3 text-xs text-slate-500">Everything’s at the top level right now. Tap <span className="font-semibold text-slate-300">Auto-group</span> to tuck each boondocking spot and Jeep day-trip under its nearest region base — or set each one’s base with the “Group under” picker on its card.</p>
+          )}
+          {topLevel.map((base) => {
+            const children = data.stops.filter((s) => s.groupId === base.id);
+            const isCol = !!collapsed[base.id];
+            return (
+              <div key={base.id} className="space-y-2">
+                <StopCard s={base} {...cardProps} childCount={children.length} collapsed={isCol} onToggle={() => toggle(base.id)} />
+                {!isCol && children.length > 0 && (
+                  <div className="ml-3 space-y-2 border-l-2 border-white/10 pl-3">
+                    {children.map((c) => <StopCard key={c.id} s={c} {...cardProps} nested />)}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {topLevel.length === 0 && <p className="card p-5 text-sm text-slate-500">No places yet.</p>}
+        </>
+      )}
 
       {editable && (
         <Modal open={m.open} onClose={m.onClose} title="Add a place">
@@ -521,6 +603,11 @@ function Camps({ tripId, data, editable }: { tripId: string; data: TripData; edi
             </div>
             <div><label className="label">Notes</label><input name="body" className="input" /></div>
             <div><label className="label">Warning (optional)</label><input name="warn" className="input" /></div>
+            {topLevel.length > 0 && (
+              <div><label className="label">Group under (optional)</label>
+                <select name="groupId" className="input"><option value="">— none (its own base) —</option>{topLevel.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+              </div>
+            )}
             <button className="btn-primary btn-lg w-full">Add place</button>
           </form>
         </Modal>

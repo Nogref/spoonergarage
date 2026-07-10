@@ -220,6 +220,7 @@ export async function addStop(tripId: string, formData: FormData) {
       tag: str(formData, 'tag') || undefined,
       body: str(formData, 'body') || '',
       warn: str(formData, 'warn') || undefined,
+      groupId: str(formData, 'groupId') || undefined,
     });
     markRouteStale(d);
   });
@@ -227,7 +228,52 @@ export async function addStop(tripId: string, formData: FormData) {
 }
 export async function deleteStop(tripId: string, stopId: string) {
   await assertEdit();
-  await patchTripData(tripId, (d) => { d.stops = d.stops.filter((s) => s.id !== stopId); markRouteStale(d); });
+  await patchTripData(tripId, (d) => {
+    d.stops = d.stops.filter((s) => s.id !== stopId);
+    for (const s of d.stops) if (s.groupId === stopId) s.groupId = undefined; // orphaned children go top-level
+    markRouteStale(d);
+  });
+  revalidatePath(`/trips/${tripId}`);
+}
+
+// ---- Grouping (nest day-trip spots under a base camp) ----
+
+/** Assign a stop to a base camp (groupId), or pass null to move it back to the top level. */
+export async function setStopGroup(tripId: string, stopId: string, groupId: string | null) {
+  await assertEdit();
+  await patchTripData(tripId, (d) => {
+    const s = d.stops.find((x) => x.id === stopId);
+    if (!s) return;
+    if (!groupId || groupId === stopId) { s.groupId = undefined; return; }
+    const target = d.stops.find((x) => x.id === groupId);
+    if (!target || target.groupId) return; // only nest under a top-level base (keeps it one level deep)
+    // If this stop was itself a base, release its children to the top level first.
+    for (const c of d.stops) if (c.groupId === stopId) c.groupId = undefined;
+    s.groupId = groupId;
+  });
+  revalidatePath(`/trips/${tripId}`);
+}
+
+function haversineMi(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const R = 3958.8, toRad = (x: number) => (x * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat), dLng = toRad(b.lng - a.lng);
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
+
+/** One-click: nest every other place under its nearest region base (home + park stops). */
+export async function autoGroupStops(tripId: string) {
+  await assertEdit();
+  await patchTripData(tripId, (d) => {
+    const bases = d.stops.filter((s) => s.type === 'park' || s.type === 'home');
+    if (bases.length === 0) return;
+    for (const s of d.stops) {
+      if (s.type === 'park' || s.type === 'home') { s.groupId = undefined; continue; }
+      let best: string | undefined; let bestD = Infinity;
+      for (const b of bases) { const dd = haversineMi(s, b); if (dd < bestD) { bestD = dd; best = b.id; } }
+      s.groupId = best;
+    }
+  });
   revalidatePath(`/trips/${tripId}`);
 }
 
