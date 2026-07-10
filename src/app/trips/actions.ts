@@ -16,6 +16,11 @@ async function assertEdit() {
 function num(fd: FormData, k: string): number {
   return parseFloat(String(fd.get(k) || '').replace(/[^0-9.]/g, '')) || 0;
 }
+/** Signed decimal — for coordinates, which need to keep their minus sign (unlike money/miles). */
+function coord(fd: FormData, k: string): number {
+  const v = parseFloat(String(fd.get(k) || '').trim());
+  return Number.isFinite(v) ? v : 0;
+}
 function str(fd: FormData, k: string): string {
   return String(fd.get(k) || '').trim();
 }
@@ -215,8 +220,8 @@ export async function addStop(tripId: string, formData: FormData) {
       id: 'stop-' + Date.now(),
       type: (str(formData, 'type') as any) || 'park',
       name: str(formData, 'name') || 'New stop',
-      lat: num(formData, 'lat'),
-      lng: num(formData, 'lng'),
+      lat: coord(formData, 'lat'),
+      lng: coord(formData, 'lng'),
       tag: str(formData, 'tag') || undefined,
       body: str(formData, 'body') || '',
       warn: str(formData, 'warn') || undefined,
@@ -232,8 +237,8 @@ export async function updateStop(tripId: string, stopId: string, formData: FormD
     const s = d.stops.find((x) => x.id === stopId);
     if (!s) return;
     const name = str(formData, 'name');
-    const lat = num(formData, 'lat');
-    const lng = num(formData, 'lng');
+    const lat = coord(formData, 'lat');
+    const lng = coord(formData, 'lng');
     if (name) s.name = name;
     if (str(formData, 'type')) s.type = str(formData, 'type') as any;
     if (lat) s.lat = lat;
