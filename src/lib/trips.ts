@@ -116,7 +116,12 @@ export function mergeTripData(base: TripData, incoming: any): { data: TripData; 
       if (have.has(nameKey) || (idKey && have.has(idKey))) continue;
       const newId = s.id || 'stop-' + nameKey.replace(/[^a-z0-9]/g, '').slice(0, 14) + '-' + (d.stops.length + counts.stops);
       have.add(nameKey); have.add(newId.toLowerCase());
-      d.stops.push({ id: newId, type: s.type || 'boon', name: String(s.name), lat: s.lat, lng: s.lng, tag: s.tag, warn: s.warn, body: s.body || '', approx: s.approx, route: s.route === true ? true : undefined });
+      d.stops.push({
+        id: newId, type: s.type || 'boon', name: String(s.name), lat: s.lat, lng: s.lng, tag: s.tag, warn: s.warn, body: s.body || '', approx: s.approx,
+        route: s.route === true ? true : undefined,
+        routeJeep: s.routeJeep === true ? true : undefined,
+        groupId: s.groupId ? String(s.groupId) : undefined,
+      });
       counts.stops++;
     }
   }
