@@ -331,7 +331,7 @@ export async function moveRoutedStop(tripId: string, stopId: string, dir: 'up' |
  *  Dimensions in metres / tonnes. Override per-trip later via meta if needed. */
 const RV_RESTRICTIONS = { length: 14.0, width: 2.6, height: 3.7, weight: 12.0 };
 
-type RouteResult = { ok: true; totalMiles: number; totalMinutes: number; legs: number } | { ok: false; error: string };
+type RouteResult = { ok: true; totalMiles: number; totalMinutes: number; legs: number; skipped: string[] } | { ok: false; error: string };
 
 export async function recalcRoute(tripId: string, mode: RouteMode = 'rv'): Promise<RouteResult> {
   await assertEdit();
@@ -353,28 +353,46 @@ export async function recalcRoute(tripId: string, mode: RouteMode = 'rv'): Promi
 
   // RV uses the heavy-vehicle profile with the coach's dimensions; the Wrangler uses a normal car profile.
   const profile = mode === 'jeep' ? 'driving-car' : 'driving-hgv';
-  const body: any = { coordinates: pts.map((s) => [s.lng, s.lat]), geometry_simplify: true, instructions: false };
-  if (mode === 'rv') body.options = { vehicle_type: 'hgv', profile_params: { restrictions: RV_RESTRICTIONS } };
 
-  let res: Response;
-  try {
-    res = await fetch(`https://api.openrouteservice.org/v2/directions/${profile}/geojson`, {
-      method: 'POST',
-      headers: { Authorization: key, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  } catch {
-    return { ok: false, error: 'Could not reach the routing service — check the server’s internet access.' };
-  }
-  if (!res.ok) {
+  // Some backcountry/4x4 pins have no road within the router's snapping radius. Rather than failing the
+  // whole route, drop each unroutable stop (ORS error 2010 names its index) and retry with the rest.
+  const skipped: string[] = [];
+  let feat: any = null;
+  for (let attempt = 0; attempt <= pts.length && pts.length >= 2; attempt++) {
+    const body: any = { coordinates: pts.map((s) => [s.lng, s.lat]), geometry_simplify: true, instructions: false, radiuses: pts.map(() => 350) };
+    if (mode === 'rv') body.options = { vehicle_type: 'hgv', profile_params: { restrictions: RV_RESTRICTIONS } };
+
+    let res: Response;
+    try {
+      res = await fetch(`https://api.openrouteservice.org/v2/directions/${profile}/geojson`, {
+        method: 'POST',
+        headers: { Authorization: key, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      return { ok: false, error: 'Could not reach the routing service — check the server’s internet access.' };
+    }
+
+    if (res.ok) {
+      const json: any = await res.json().catch(() => null);
+      feat = json?.features?.[0];
+      break;
+    }
+
+    // Non-OK: if it's an "unroutable point" error, drop that stop and try again.
     const txt = await res.text().catch(() => '');
+    let code: number | null = null; let badIdx: number | null = null;
+    try { const j = JSON.parse(txt); code = j?.error?.code ?? null; const mm = /coordinate (\d+)/.exec(j?.error?.message || ''); if (mm) badIdx = parseInt(mm[1], 10); } catch { /* not JSON */ }
+    if (code === 2010 && badIdx !== null && badIdx >= 0 && badIdx < pts.length && pts.length > 2) {
+      skipped.push(pts[badIdx]?.name || `point ${badIdx + 1}`);
+      pts.splice(badIdx, 1);
+      continue;
+    }
     return { ok: false, error: `Routing failed (${res.status}). ${txt.slice(0, 160)}` };
   }
 
-  const json: any = await res.json().catch(() => null);
-  const feat = json?.features?.[0];
   const coords: number[][] = feat?.geometry?.coordinates || [];
-  if (!feat || coords.length < 2) return { ok: false, error: 'Routing returned no drivable path between these stops.' };
+  if (!feat || coords.length < 2) return { ok: false, error: 'Couldn’t build a route — too many of these stops are off-grid with no nearby road.' };
 
   const geometry: [number, number][] = coords.map((c) => [c[1], c[0]]);
   const segs: any[] = feat.properties?.segments || [];
@@ -393,5 +411,5 @@ export async function recalcRoute(tripId: string, mode: RouteMode = 'rv'): Promi
     else { d.routeGeometry = geometry; d.routeLegs = legs; d.routeInfo = info; }
   });
   revalidatePath(`/trips/${tripId}`);
-  return { ok: true, totalMiles, totalMinutes, legs: legs.length };
+  return { ok: true, totalMiles, totalMinutes, legs: legs.length, skipped };
 }

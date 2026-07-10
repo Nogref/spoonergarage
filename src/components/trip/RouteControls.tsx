@@ -17,14 +17,17 @@ function RouteCard({
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const hasRoute = !!info;
 
   async function run() {
     setLoading(true);
     setErr(null);
+    setNote(null);
     try {
       const r = await recalcRoute(tripId, mode);
       if (!r.ok) setErr(r.error);
+      else if (r.skipped.length) setNote(`Skipped ${r.skipped.length} off-grid ${r.skipped.length === 1 ? 'spot' : 'spots'} with no nearby road: ${r.skipped.join(', ')}. ${r.legs} legs routed.`);
     } catch {
       setErr('Something went wrong calculating the route.');
     } finally {
@@ -74,6 +77,12 @@ function RouteCard({
       {err && (
         <div className="mt-3 flex items-start gap-2 rounded-lg border border-over/30 bg-over/10 px-3 py-2 text-xs text-over">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> <span>{err}</span>
+        </div>
+      )}
+
+      {note && (
+        <div className="mt-3 flex items-start gap-2 rounded-lg border border-white/10 bg-ink-900 px-3 py-2 text-xs text-slate-400">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-soon" /> <span>{note}</span>
         </div>
       )}
 
