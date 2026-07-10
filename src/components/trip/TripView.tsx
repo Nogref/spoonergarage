@@ -10,6 +10,7 @@ import {
 import { Modal, useModal } from '@/components/modal';
 import { ImportTripButton } from './ImportTrip';
 import { RouteEditor } from './RouteEditor';
+import { RouteControls } from './RouteControls';
 import { STATE_META } from '@/components/ui';
 import { money, STOP_META, routedStops, type TripData } from '@/lib/trip-types';
 import type { VehicleReadiness } from '@/lib/trips';
@@ -60,10 +61,11 @@ export function TripView({
         <div className="space-y-3">
           {editable && (
             <div className="flex items-center justify-between">
-              <p className="text-xs text-slate-500">Amber line = your driving route (in order); dashed line returns home.</p>
+              <p className="text-xs text-slate-500">Amber line = your driving route along real roads. Dashed = not yet calculated.</p>
               <RouteEditor tripId={meta.id} stops={data.stops} />
             </div>
           )}
+          <RouteControls tripId={meta.id} data={data} editable={editable} />
           <TripMap data={data} />
         </div>
       )}

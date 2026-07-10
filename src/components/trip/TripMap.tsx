@@ -26,16 +26,21 @@ export default function TripMap({ data }: { data: TripData }) {
       mapRef.current = map;
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap contributors' }).addTo(map);
 
-      // Route line built from the ordered stops flagged "on route" (home + parks by default).
-      const routed = routedStops(data.stops);
-      if (routed.length > 1) {
-        const pts = routed.map((s) => [s.lat, s.lng] as [number, number]);
-        L.polyline(pts, { color: '#F5A623', weight: 3, opacity: 0.85 }).addTo(map);
-        // dashed return to the home stop, if there is one and it's not already the last point
-        const home = data.stops.find((s) => s.type === 'home');
-        const last = routed[routed.length - 1];
-        if (home && (home.lat !== last.lat || home.lng !== last.lng)) {
-          L.polyline([[last.lat, last.lng], [home.lat, home.lng]], { color: '#8aa0b4', weight: 3, opacity: 0.7, dashArray: '8,8' }).addTo(map);
+      // Prefer the cached road-following route from OpenRouteService (renders offline).
+      if (data.routeGeometry && data.routeGeometry.length > 1) {
+        L.polyline(data.routeGeometry as [number, number][], { color: '#F5A623', weight: 4, opacity: 0.9 }).addTo(map);
+      } else {
+        // Fallback: dashed straight lines through the ordered "on route" stops (home + parks by default).
+        const routed = routedStops(data.stops);
+        if (routed.length > 1) {
+          const pts = routed.map((s) => [s.lat, s.lng] as [number, number]);
+          L.polyline(pts, { color: '#F5A623', weight: 3, opacity: 0.8, dashArray: '3,7' }).addTo(map);
+          // dashed return to the home stop, if there is one and it's not already the last point
+          const home = data.stops.find((s) => s.type === 'home');
+          const last = routed[routed.length - 1];
+          if (home && (home.lat !== last.lat || home.lng !== last.lng)) {
+            L.polyline([[last.lat, last.lng], [home.lat, home.lng]], { color: '#8aa0b4', weight: 3, opacity: 0.7, dashArray: '8,8' }).addTo(map);
+          }
         }
       }
 

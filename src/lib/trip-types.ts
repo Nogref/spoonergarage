@@ -41,10 +41,17 @@ export interface TripMeta {
   operating?: number;
 }
 
+export interface RouteLeg { from: string; to: string; miles: number; minutes: number }
+export interface RouteInfo { totalMiles: number; totalMinutes: number; profile: string; computedAt: string; stale?: boolean }
+
 export interface TripData {
   meta: TripMeta;
   routeOutbound: [number, number][];
   routeHome: [number, number][];
+  // Cached road-following route from OpenRouteService, so it renders offline.
+  routeGeometry?: [number, number][]; // [lat, lng] points along real roads
+  routeLegs?: RouteLeg[];
+  routeInfo?: RouteInfo;
   stops: TripStop[];
   schedule: ScheduleRow[];
   budget: BudgetRow[];
@@ -77,6 +84,14 @@ export const EXPENSE_CAT_ESTIMATES: Record<string, number> = {
 
 export function money(n: number): string {
   return '$' + Math.round(n).toLocaleString();
+}
+
+export function driveTime(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = Math.round(minutes % 60);
+  if (h && m) return `${h}h ${m}m`;
+  if (h) return `${h}h`;
+  return `${m}m`;
 }
 
 export function emptyTrip(): TripData {

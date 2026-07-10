@@ -46,5 +46,6 @@
 
   <Config Name="REMINDER_SOON_MILES" Target="REMINDER_SOON_MILES" Default="500" Mode="" Description="Miles-before-due to start reminding" Type="Variable" Display="advanced" Required="false" Mask="false">500</Config>
   <Config Name="REMINDER_SOON_DAYS" Target="REMINDER_SOON_DAYS" Default="30" Mode="" Description="Days-before-due to start reminding" Type="Variable" Display="advanced" Required="false" Mask="false">30</Config>
+  <Config Name="ORS_API_KEY" Target="ORS_API_KEY" Default="" Mode="" Description="OpenRouteService key (free at openrouteservice.org/dev) — road-following trip routes + drive times. Blank = straight-line routes." Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="SEED_ON_START" Target="SEED_ON_START" Default="false" Mode="" Description="Seed the six demo vehicles on first boot" Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
 </Container>

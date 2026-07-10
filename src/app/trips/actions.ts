@@ -4,8 +4,8 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser, canEdit } from '@/lib/auth';
-import { patchTripData } from '@/lib/trips';
-import { emptyTrip } from '@/lib/trip-types';
+import { patchTripData, parseTripData } from '@/lib/trips';
+import { emptyTrip, routedStops } from '@/lib/trip-types';
 import { CO_UT_AZ_TRIP } from '@/lib/trip-seed';
 
 async function assertEdit() {
@@ -201,6 +201,10 @@ export async function deleteBudgetRow(tripId: string, index: number) {
 }
 
 // ---- Stops (map points) ----
+
+/** The cached road route no longer matches the stops — flag it so the UI prompts a recalc. */
+function markRouteStale(d: any) { if (d.routeInfo) d.routeInfo.stale = true; }
+
 export async function addStop(tripId: string, formData: FormData) {
   await assertEdit();
   await patchTripData(tripId, (d) => {
@@ -214,12 +218,13 @@ export async function addStop(tripId: string, formData: FormData) {
       body: str(formData, 'body') || '',
       warn: str(formData, 'warn') || undefined,
     });
+    markRouteStale(d);
   });
   revalidatePath(`/trips/${tripId}`);
 }
 export async function deleteStop(tripId: string, stopId: string) {
   await assertEdit();
-  await patchTripData(tripId, (d) => { d.stops = d.stops.filter((s) => s.id !== stopId); });
+  await patchTripData(tripId, (d) => { d.stops = d.stops.filter((s) => s.id !== stopId); markRouteStale(d); });
   revalidatePath(`/trips/${tripId}`);
 }
 
@@ -238,6 +243,7 @@ export async function setStopRoute(tripId: string, stopId: string, on: boolean) 
     ensureRouteFlags(d);
     const s = d.stops.find((x) => x.id === stopId);
     if (s) s.route = on;
+    markRouteStale(d);
   });
   revalidatePath(`/trips/${tripId}`);
 }
@@ -253,6 +259,77 @@ export async function moveRoutedStop(tripId: string, stopId: string, dir: 'up' |
     if (dir === 'up') { for (let k = idx - 1; k >= 0; k--) if (d.stops[k].route) { j = k; break; } }
     else { for (let k = idx + 1; k < d.stops.length; k++) if (d.stops[k].route) { j = k; break; } }
     if (j >= 0) { const t = d.stops[idx]; d.stops[idx] = d.stops[j]; d.stops[j] = t; }
+    markRouteStale(d);
   });
   revalidatePath(`/trips/${tripId}`);
+}
+
+// ---- Road routing (OpenRouteService) ----
+
+/** Winnebago Sunstar LX 30T + flat-towed Wrangler — biases routing toward RV-legal roads.
+ *  Dimensions in metres / tonnes. Override per-trip later via meta if needed. */
+const RV_RESTRICTIONS = { length: 14.0, width: 2.6, height: 3.7, weight: 12.0 };
+
+type RouteResult = { ok: true; totalMiles: number; totalMinutes: number; legs: number } | { ok: false; error: string };
+
+export async function recalcRoute(tripId: string): Promise<RouteResult> {
+  await assertEdit();
+  const key = process.env.ORS_API_KEY;
+  if (!key) return { ok: false, error: 'No routing key set. Add ORS_API_KEY to the app’s environment (free key at openrouteservice.org), then restart the container.' };
+
+  const trip = await prisma.trip.findUnique({ where: { id: tripId } });
+  if (!trip) return { ok: false, error: 'Trip not found.' };
+  const data = parseTripData(trip.data);
+
+  // Waypoints follow the ordered routed stops; close the loop back home if it began at home.
+  const pts = [...routedStops(data.stops)];
+  const home = data.stops.find((s) => s.type === 'home');
+  if (home && pts.length && pts[0].id === home.id && pts[pts.length - 1].id !== home.id) pts.push(home);
+  if (pts.length < 2) return { ok: false, error: 'Put at least two stops on the route first (Edit route or the Camps tab).' };
+
+  const body = {
+    coordinates: pts.map((s) => [s.lng, s.lat]),
+    geometry_simplify: true,
+    instructions: false,
+    options: { vehicle_type: 'hgv', profile_params: { restrictions: RV_RESTRICTIONS } },
+  };
+
+  let res: Response;
+  try {
+    res = await fetch('https://api.openrouteservice.org/v2/directions/driving-hgv/geojson', {
+      method: 'POST',
+      headers: { Authorization: key, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return { ok: false, error: 'Could not reach the routing service — check the server’s internet access.' };
+  }
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    return { ok: false, error: `Routing failed (${res.status}). ${txt.slice(0, 160)}` };
+  }
+
+  const json: any = await res.json().catch(() => null);
+  const feat = json?.features?.[0];
+  const coords: number[][] = feat?.geometry?.coordinates || [];
+  if (!feat || coords.length < 2) return { ok: false, error: 'Routing returned no drivable path between these stops.' };
+
+  const geometry: [number, number][] = coords.map((c) => [c[1], c[0]]);
+  const segs: any[] = feat.properties?.segments || [];
+  const legs = segs.map((sg, i) => ({
+    from: pts[i]?.name || '',
+    to: pts[i + 1]?.name || '',
+    miles: Math.round((sg.distance || 0) / 1609.34),
+    minutes: Math.round((sg.duration || 0) / 60),
+  }));
+  const totalMiles = legs.reduce((s, l) => s + l.miles, 0);
+  const totalMinutes = legs.reduce((s, l) => s + l.minutes, 0);
+
+  await patchTripData(tripId, (d) => {
+    d.routeGeometry = geometry;
+    d.routeLegs = legs;
+    d.routeInfo = { totalMiles, totalMinutes, profile: 'RV (truck profile)', computedAt: new Date().toISOString().slice(0, 10), stale: false };
+  });
+  revalidatePath(`/trips/${tripId}`);
+  return { ok: true, totalMiles, totalMinutes, legs: legs.length };
 }

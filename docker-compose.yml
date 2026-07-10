@@ -40,6 +40,9 @@ services:
       REMINDER_SOON_MILES: "500"
       REMINDER_SOON_DAYS: "30"
 
+      # Trip routing — OpenRouteService (free key: openrouteservice.org/dev)
+      ORS_API_KEY: ""
+
       # First-boot demo data (optional)
       SEED_ON_START: "false"
     volumes:
