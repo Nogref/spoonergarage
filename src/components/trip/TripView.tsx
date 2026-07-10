@@ -5,12 +5,13 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
   Map as MapIcon, CalendarDays, DollarSign, Receipt, CheckSquare, Tent, BookOpen,
-  Gauge, Plus, Trash2, Pencil, RotateCcw, ChevronDown, Truck, Star, ExternalLink,
+  Gauge, Plus, Trash2, Pencil, RotateCcw, ChevronDown, Truck, Star, ExternalLink, Route,
 } from 'lucide-react';
 import { Modal, useModal } from '@/components/modal';
 import { ImportTripButton } from './ImportTrip';
+import { RouteEditor } from './RouteEditor';
 import { STATE_META } from '@/components/ui';
-import { money, EXPENSE_CATS, EXPENSE_CAT_ESTIMATES, STOP_META, type TripData } from '@/lib/trip-types';
+import { money, EXPENSE_CATS, EXPENSE_CAT_ESTIMATES, STOP_META, routedStops, type TripData } from '@/lib/trip-types';
 import type { VehicleReadiness } from '@/lib/trips';
 import * as A from '@/app/trips/actions';
 
@@ -55,7 +56,17 @@ export function TripView({
       </nav>
 
       {tab === 'overview' && <Overview meta={meta} data={data} readiness={readiness} vehicles={vehicles} vehicleIds={vehicleIds} editable={editable} deleteAction={deleteAction} isAdmin={isAdmin} people={people} allowedUserIds={allowedUserIds} />}
-      {tab === 'map' && <TripMap data={data} />}
+      {tab === 'map' && (
+        <div className="space-y-3">
+          {editable && (
+            <div className="flex items-center justify-between">
+              <p className="text-xs text-slate-500">Amber line = your driving route (in order); dashed line returns home.</p>
+              <RouteEditor tripId={meta.id} stops={data.stops} />
+            </div>
+          )}
+          <TripMap data={data} />
+        </div>
+      )}
       {tab === 'schedule' && <Schedule tripId={tripId} data={data} editable={editable} />}
       {tab === 'budget' && <Budget tripId={tripId} data={data} editable={editable} />}
       {tab === 'expenses' && <Expenses tripId={tripId} data={data} editable={editable} />}
@@ -399,6 +410,7 @@ function Camps({ tripId, data, editable }: { tripId: string; data: TripData; edi
   const m = useModal();
   const FILTERS = [{ k: 'all', label: 'All' }, { k: 'boon', label: '⛺ Boondocking' }, { k: 'park', label: '🏞️ Parks' }, { k: 'jeep', label: '🧭 Jeep-only' }];
   const list = data.stops.filter((s) => s.id !== 'home' && (filter === 'all' || s.type === filter));
+  const routedIds = new Set(routedStops(data.stops).map((s) => s.id));
 
   return (
     <div className="space-y-3">
@@ -417,7 +429,18 @@ function Camps({ tripId, data, editable }: { tripId: string; data: TripData; edi
           <div key={s.id} className="card p-4">
             <div className="flex items-start justify-between gap-2">
               <span className="chip" style={{ background: color + '22', color }}>{s.tag || s.type}</span>
-              {editable && <button onClick={() => { if (confirm(`Delete "${s.name}"?`)) A.deleteStop(tripId, s.id).then(() => router.refresh()); }} className="text-slate-500 hover:text-over"><Trash2 className="h-4 w-4" /></button>}
+              <div className="flex items-center gap-2">
+                {editable && (
+                  <button
+                    onClick={() => A.setStopRoute(tripId, s.id, !routedIds.has(s.id)).then(() => router.refresh())}
+                    className={`chip ${routedIds.has(s.id) ? 'bg-amber/15 text-amber' : 'bg-white/5 text-slate-500'}`}
+                    title={routedIds.has(s.id) ? 'On the driving route' : 'Not on the route'}
+                  >
+                    <Route className="h-3.5 w-3.5" /> {routedIds.has(s.id) ? 'On route' : 'Off route'}
+                  </button>
+                )}
+                {editable && <button onClick={() => { if (confirm(`Delete "${s.name}"?`)) A.deleteStop(tripId, s.id).then(() => router.refresh()); }} className="text-slate-500 hover:text-over"><Trash2 className="h-4 w-4" /></button>}
+              </div>
             </div>
             <h3 className="mt-1.5 font-bold text-slate-100">{s.name}</h3>
             {s.warn && <p className="mt-1 text-sm text-soon">⚠️ {s.warn}</p>}

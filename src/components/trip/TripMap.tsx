@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, Check, Loader2 } from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
-import { STOP_META, type TripData } from '@/lib/trip-types';
+import { STOP_META, routedStops, type TripData } from '@/lib/trip-types';
 
 function lon2tile(lon: number, z: number) { return Math.floor(((lon + 180) / 360) * 2 ** z); }
 function lat2tile(lat: number, z: number) {
@@ -25,8 +25,20 @@ export default function TripMap({ data }: { data: TripData }) {
       const map = L.map(ref.current, { scrollWheelZoom: true });
       mapRef.current = map;
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap contributors' }).addTo(map);
-      if (data.routeOutbound.length > 1) L.polyline(data.routeOutbound as any, { color: '#F5A623', weight: 3, opacity: 0.85 }).addTo(map);
-      if (data.routeHome.length > 1) L.polyline(data.routeHome as any, { color: '#8aa0b4', weight: 3, opacity: 0.7, dashArray: '8,8' }).addTo(map);
+
+      // Route line built from the ordered stops flagged "on route" (home + parks by default).
+      const routed = routedStops(data.stops);
+      if (routed.length > 1) {
+        const pts = routed.map((s) => [s.lat, s.lng] as [number, number]);
+        L.polyline(pts, { color: '#F5A623', weight: 3, opacity: 0.85 }).addTo(map);
+        // dashed return to the home stop, if there is one and it's not already the last point
+        const home = data.stops.find((s) => s.type === 'home');
+        const last = routed[routed.length - 1];
+        if (home && (home.lat !== last.lat || home.lng !== last.lng)) {
+          L.polyline([[last.lat, last.lng], [home.lat, home.lng]], { color: '#8aa0b4', weight: 3, opacity: 0.7, dashArray: '8,8' }).addTo(map);
+        }
+      }
+
       data.stops.forEach((s) => {
         const color = STOP_META[s.type]?.color || '#888';
         const m = L.circleMarker([s.lat, s.lng], { radius: s.type === 'park' || s.type === 'home' ? 9 : 7, fillColor: color, color: '#fff', weight: 2, opacity: 1, fillOpacity: 0.95 }).addTo(map);
@@ -35,8 +47,8 @@ export default function TripMap({ data }: { data: TripData }) {
         const approx = s.approx ? `<br><small style="color:#888">approx pin — verify on FreeRoam/Campendium</small>` : '';
         m.bindPopup(`<h3 style="margin:0 0 5px;font-size:13.5px">${s.name}</h3>${tag}${warn}${s.body}${approx}`);
       });
-      const pts = data.routeOutbound.length ? data.routeOutbound : data.stops.map((s) => [s.lat, s.lng]);
-      if (pts.length) map.fitBounds(L.latLngBounds(pts as any).pad(0.12));
+      const fitPts = data.stops.map((s) => [s.lat, s.lng]);
+      if (fitPts.length) map.fitBounds(L.latLngBounds(fitPts as any).pad(0.12));
       else map.setView([39, -108], 5);
       setTimeout(() => map.invalidateSize(), 80);
     })();
@@ -44,7 +56,7 @@ export default function TripMap({ data }: { data: TripData }) {
   }, [data]);
 
   async function saveOffline() {
-    const pts = [...data.routeOutbound, ...data.stops.map((s) => [s.lat, s.lng] as [number, number])];
+    const pts = data.stops.map((s) => [s.lat, s.lng] as [number, number]);
     if (!pts.length) return;
     const lats = pts.map((p) => p[0]); const lngs = pts.map((p) => p[1]);
     const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLng = Math.min(...lngs), maxLng = Math.max(...lngs);

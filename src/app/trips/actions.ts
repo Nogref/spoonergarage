@@ -180,3 +180,37 @@ export async function deleteStop(tripId: string, stopId: string) {
   await patchTripData(tripId, (d) => { d.stops = d.stops.filter((s) => s.id !== stopId); });
   revalidatePath(`/trips/${tripId}`);
 }
+
+// ---- Route (which stops the line connects, and their order) ----
+
+/** Seed explicit route flags from home+parks the first time the route is edited. */
+function ensureRouteFlags(d: any) {
+  if (!d.stops.some((s: any) => s.route === true)) {
+    for (const s of d.stops) s.route = s.type === 'home' || s.type === 'park';
+  }
+}
+
+export async function setStopRoute(tripId: string, stopId: string, on: boolean) {
+  await assertEdit();
+  await patchTripData(tripId, (d) => {
+    ensureRouteFlags(d);
+    const s = d.stops.find((x) => x.id === stopId);
+    if (s) s.route = on;
+  });
+  revalidatePath(`/trips/${tripId}`);
+}
+
+export async function moveRoutedStop(tripId: string, stopId: string, dir: 'up' | 'down') {
+  await assertEdit();
+  await patchTripData(tripId, (d) => {
+    ensureRouteFlags(d);
+    const idx = d.stops.findIndex((x) => x.id === stopId);
+    if (idx < 0 || !d.stops[idx].route) return;
+    // find the previous/next routed stop's array index and swap
+    let j = -1;
+    if (dir === 'up') { for (let k = idx - 1; k >= 0; k--) if (d.stops[k].route) { j = k; break; } }
+    else { for (let k = idx + 1; k < d.stops.length; k++) if (d.stops[k].route) { j = k; break; } }
+    if (j >= 0) { const t = d.stops[idx]; d.stops[idx] = d.stops[j]; d.stops[j] = t; }
+  });
+  revalidatePath(`/trips/${tripId}`);
+}

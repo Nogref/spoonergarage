@@ -12,6 +12,15 @@ export interface TripStop {
   warn?: string;
   body: string;
   approx?: boolean;
+  route?: boolean; // is this stop on the driving route line?
+}
+
+/** The ordered list of stops that make up the driving route line.
+ *  Uses explicit `route` flags; falls back to home + parks when none are set. */
+export function routedStops(stops: TripStop[]): TripStop[] {
+  const flagged = stops.filter((s) => s.route === true);
+  if (flagged.length >= 2) return flagged;
+  return stops.filter((s) => s.type === 'home' || s.type === 'park');
 }
 
 export interface ScheduleRow { ph: string; days: string; where: string; notes: string }
