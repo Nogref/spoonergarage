@@ -16,3 +16,5 @@ shot*.mjs
 itest.mjs
 
 /uploads
+*.patch
+tsconfig.tsbuildinfo

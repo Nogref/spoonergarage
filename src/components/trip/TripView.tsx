@@ -11,7 +11,7 @@ import { Modal, useModal } from '@/components/modal';
 import { ImportTripButton } from './ImportTrip';
 import { RouteEditor } from './RouteEditor';
 import { STATE_META } from '@/components/ui';
-import { money, EXPENSE_CATS, EXPENSE_CAT_ESTIMATES, STOP_META, routedStops, type TripData } from '@/lib/trip-types';
+import { money, STOP_META, routedStops, type TripData } from '@/lib/trip-types';
 import type { VehicleReadiness } from '@/lib/trips';
 import * as A from '@/app/trips/actions';
 
@@ -300,8 +300,12 @@ function Expenses({ tripId, data, editable }: { tripId: string; data: TripData; 
   const est = data.budget.reduce((s, b) => s + b.amount, 0);
   const pct = est ? Math.min(100, Math.round((spent / est) * 100)) : 0;
   const over = spent > est;
+  // Categories and their estimates come from THIS trip's own budget lines (editable in the Budget tab),
+  // plus any category you've already logged an expense against — nothing hardcoded or shared across trips.
+  const budgetCats = data.budget.map((b) => b.cat).filter(Boolean);
+  const allCats = Array.from(new Set([...budgetCats, ...data.expenses.map((e) => e.cat).filter(Boolean)]));
+  const estFor = (c: string) => data.budget.find((b) => b.cat.toLowerCase() === c.toLowerCase())?.amount || 0;
   const roll: Record<string, number> = {};
-  EXPENSE_CATS.forEach((c) => (roll[c] = 0));
   data.expenses.forEach((e) => (roll[e.cat] = (roll[e.cat] || 0) + e.amt));
 
   return (
@@ -318,10 +322,11 @@ function Expenses({ tripId, data, editable }: { tripId: string; data: TripData; 
           <h3 className="mb-3 text-sm font-semibold text-slate-300">Log an expense</h3>
           <form action={A.addExpense.bind(null, tripId)} className="space-y-2">
             <div className="grid grid-cols-[1.3fr_1fr_auto] gap-2">
-              <select name="cat" className="input !mb-0">{EXPENSE_CATS.map((c) => <option key={c}>{c}</option>)}</select>
+              <input name="cat" list={`cats-${tripId}`} placeholder="Category" defaultValue={budgetCats[0] || ''} className="input !mb-0" />
               <input name="amt" inputMode="decimal" placeholder="$ amount" className="input !mb-0" />
               <button className="btn-primary">Add</button>
             </div>
+            <datalist id={`cats-${tripId}`}>{allCats.map((c) => <option key={c} value={c} />)}</datalist>
             <input name="note" placeholder="note (optional) — e.g. Moab fill-up" className="input !mb-0" />
           </form>
         </div>
@@ -329,17 +334,22 @@ function Expenses({ tripId, data, editable }: { tripId: string; data: TripData; 
 
       <div className="card p-4">
         <h3 className="mb-2 text-sm font-semibold text-slate-300">By category</h3>
-        <div className="divide-y divide-white/5">
-          {EXPENSE_CATS.map((c) => {
-            const est2 = EXPENSE_CAT_ESTIMATES[c] || 0;
-            return (
-              <div key={c} className="flex items-center justify-between py-2 text-sm">
-                <div className="text-slate-300">{c}<div className="text-xs text-slate-500">vs ~{money(est2)} est.</div></div>
-                <div className={`font-bold tabular-nums ${roll[c] > est2 && est2 > 0 ? 'text-over' : 'text-slate-100'}`}>{money(roll[c])}</div>
-              </div>
-            );
-          })}
-        </div>
+        {allCats.length === 0 ? (
+          <p className="text-sm text-slate-500">Add lines in the Budget tab (or log an expense) to see a per-category breakdown here.</p>
+        ) : (
+          <div className="divide-y divide-white/5">
+            {allCats.map((c) => {
+              const est2 = estFor(c);
+              const spentC = roll[c] || 0;
+              return (
+                <div key={c} className="flex items-center justify-between py-2 text-sm">
+                  <div className="text-slate-300">{c}{est2 > 0 && <div className="text-xs text-slate-500">vs {money(est2)} budgeted</div>}</div>
+                  <div className={`font-bold tabular-nums ${spentC > est2 && est2 > 0 ? 'text-over' : 'text-slate-100'}`}>{money(spentC)}</div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div className="card p-4">
@@ -363,13 +373,19 @@ function Expenses({ tripId, data, editable }: { tripId: string; data: TripData; 
 function Packing({ tripId, data, editable }: { tripId: string; data: TripData; editable: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState<Record<number, boolean>>({ 0: true });
+  const listModal = useModal();
   const key = (sec: string, item: string) => sec + '|' + item;
 
   return (
     <div className="space-y-2">
       <div className="mb-1 flex items-center justify-between">
         <p className="text-xs text-slate-500">Tap items to check them off — saved for everyone on the trip.</p>
-        {editable && <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={() => { if (confirm('Clear all checkmarks?')) A.resetChecks(tripId).then(() => router.refresh()); }}><RotateCcw className="h-3.5 w-3.5" /> Reset</button>}
+        {editable && (
+          <div className="flex items-center gap-2">
+            <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={() => listModal.setOpen(true)}><Plus className="h-3.5 w-3.5" /> Add list</button>
+            {data.checklists.length > 0 && <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={() => { if (confirm('Clear all checkmarks?')) A.resetChecks(tripId).then(() => router.refresh()); }}><RotateCcw className="h-3.5 w-3.5" /> Reset</button>}
+          </div>
+        )}
       </div>
       {data.checklists.map((sec, si) => {
         const total = sec.items.length;
@@ -386,19 +402,38 @@ function Packing({ tripId, data, editable }: { tripId: string; data: TripData; e
                 {sec.items.map((it) => {
                   const on = !!data.checkState[key(sec.section, it)];
                   return (
-                    <button key={it} disabled={!editable} onClick={() => A.toggleCheck(tripId, key(sec.section, it)).then(() => router.refresh())}
-                      className="flex w-full items-center gap-3 border-t border-white/5 px-4 py-2.5 text-left hover:bg-white/5 disabled:cursor-default">
-                      <span className={`grid h-5 w-5 shrink-0 place-items-center rounded border ${on ? 'border-good bg-good text-ink-950' : 'border-slate-600'}`}>{on ? '✓' : ''}</span>
-                      <span className={`text-sm ${on ? 'text-slate-500 line-through' : 'text-slate-200'}`}>{it}</span>
-                    </button>
+                    <div key={it} className="flex items-center gap-3 border-t border-white/5 px-4 py-2.5 hover:bg-white/5">
+                      <button disabled={!editable} onClick={() => A.toggleCheck(tripId, key(sec.section, it)).then(() => router.refresh())}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-default">
+                        <span className={`grid h-5 w-5 shrink-0 place-items-center rounded border ${on ? 'border-good bg-good text-ink-950' : 'border-slate-600'}`}>{on ? '✓' : ''}</span>
+                        <span className={`text-sm ${on ? 'text-slate-500 line-through' : 'text-slate-200'}`}>{it}</span>
+                      </button>
+                      {editable && <button onClick={() => A.deleteChecklistItem(tripId, sec.section, it).then(() => router.refresh())} className="shrink-0 text-slate-600 hover:text-over" title="Remove item"><Trash2 className="h-3.5 w-3.5" /></button>}
+                    </div>
                   );
                 })}
+                {editable && (
+                  <form action={A.addChecklistItem.bind(null, tripId, sec.section)} className="flex items-center gap-2 border-t border-white/5 px-4 py-2.5">
+                    <input name="item" placeholder="Add an item…" className="input !mb-0 flex-1 !py-1.5 text-sm" />
+                    <button className="btn-ghost !px-2.5 !py-1.5 text-xs" title="Add item"><Plus className="h-3.5 w-3.5" /></button>
+                    <button type="button" onClick={() => { if (confirm(`Delete the "${sec.section}" list?`)) A.deleteChecklistSection(tripId, sec.section).then(() => router.refresh()); }} className="text-slate-600 hover:text-over" title="Delete this whole list"><Trash2 className="h-4 w-4" /></button>
+                  </form>
+                )}
               </div>
             )}
           </div>
         );
       })}
-      {data.checklists.length === 0 && <p className="card p-5 text-sm text-slate-500">No checklists yet.</p>}
+      {data.checklists.length === 0 && <p className="card p-5 text-sm text-slate-500">No checklists yet.{editable ? ' Tap “Add list” to make your first one.' : ''}</p>}
+
+      {editable && (
+        <Modal open={listModal.open} onClose={listModal.onClose} title="Add a checklist">
+          <form action={A.addChecklistSection.bind(null, tripId)} onSubmit={() => setTimeout(listModal.onClose, 50)} className="space-y-3">
+            <div><label className="label">List name</label><input name="section" className="input" placeholder="e.g. Kitchen, Tools, Documents" required /></div>
+            <button className="btn-primary btn-lg w-full">Add list</button>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }

@@ -107,6 +107,48 @@ export async function resetChecks(tripId: string) {
   revalidatePath(`/trips/${tripId}`);
 }
 
+export async function addChecklistSection(tripId: string, formData: FormData) {
+  await assertEdit();
+  const section = str(formData, 'section');
+  if (!section) return;
+  await patchTripData(tripId, (d) => {
+    if (!d.checklists.some((c) => c.section.toLowerCase() === section.toLowerCase())) {
+      d.checklists.push({ section, items: [] });
+    }
+  });
+  revalidatePath(`/trips/${tripId}`);
+}
+
+export async function addChecklistItem(tripId: string, section: string, formData: FormData) {
+  await assertEdit();
+  const item = str(formData, 'item');
+  if (!item) return;
+  await patchTripData(tripId, (d) => {
+    const sec = d.checklists.find((c) => c.section === section);
+    if (sec && !sec.items.some((i) => i.toLowerCase() === item.toLowerCase())) sec.items.push(item);
+  });
+  revalidatePath(`/trips/${tripId}`);
+}
+
+export async function deleteChecklistItem(tripId: string, section: string, item: string) {
+  await assertEdit();
+  await patchTripData(tripId, (d) => {
+    const sec = d.checklists.find((c) => c.section === section);
+    if (sec) sec.items = sec.items.filter((i) => i !== item);
+    delete d.checkState[section + '|' + item];
+  });
+  revalidatePath(`/trips/${tripId}`);
+}
+
+export async function deleteChecklistSection(tripId: string, section: string) {
+  await assertEdit();
+  await patchTripData(tripId, (d) => {
+    d.checklists = d.checklists.filter((c) => c.section !== section);
+    for (const k of Object.keys(d.checkState)) if (k.startsWith(section + '|')) delete d.checkState[k];
+  });
+  revalidatePath(`/trips/${tripId}`);
+}
+
 // ---- Camp log ----
 export async function setCampLog(tripId: string, stopId: string, field: 'visited' | 'rating' | 'note', value: string | boolean) {
   await assertEdit();
