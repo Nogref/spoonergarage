@@ -256,6 +256,23 @@ export async function deleteStop(tripId: string, stopId: string) {
   revalidatePath(`/trips/${tripId}`);
 }
 
+/** Reorder a place among its siblings (same base group). Moving a base reorders the base camps
+ *  (and the RV route); moving a nested place reorders it within its base's day-trip order. */
+export async function moveStop(tripId: string, stopId: string, dir: 'up' | 'down') {
+  await assertEdit();
+  await patchTripData(tripId, (d) => {
+    const idx = d.stops.findIndex((s) => s.id === stopId);
+    if (idx < 0) return;
+    const level = d.stops[idx].groupId || '';
+    const sameLevel = (o: any) => (o.groupId || '') === level;
+    let j = -1;
+    if (dir === 'up') { for (let k = idx - 1; k >= 0; k--) if (sameLevel(d.stops[k])) { j = k; break; } }
+    else { for (let k = idx + 1; k < d.stops.length; k++) if (sameLevel(d.stops[k])) { j = k; break; } }
+    if (j >= 0) { const t = d.stops[idx]; d.stops[idx] = d.stops[j]; d.stops[j] = t; markRouteStale(d); }
+  });
+  revalidatePath(`/trips/${tripId}`);
+}
+
 // ---- Grouping (nest day-trip spots under a base camp) ----
 
 /** Assign a stop to a base camp (groupId), or pass null to move it back to the top level. */

@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
   Map as MapIcon, CalendarDays, DollarSign, Receipt, CheckSquare, Tent, BookOpen,
-  Gauge, Plus, Trash2, Pencil, RotateCcw, ChevronDown, Truck, Star, ExternalLink, Route, Compass,
+  Gauge, Plus, Trash2, Pencil, RotateCcw, ChevronDown, ChevronUp, Truck, Star, ExternalLink, Route, Compass,
 } from 'lucide-react';
 import { Modal, useModal } from '@/components/modal';
 import { ImportTripButton } from './ImportTrip';
@@ -444,10 +444,12 @@ function Packing({ tripId, data, editable }: { tripId: string; data: TripData; e
 function StopCard({
   tripId, s, data, editable, rvIds, jeepIds, bases,
   nested = false, childCount = 0, collapsed = false, onToggle,
+  reorderable = false, canUp = false, canDown = false,
 }: {
   tripId: string; s: TripStop; data: TripData; editable: boolean;
   rvIds: Set<string>; jeepIds: Set<string>; bases: TripStop[];
   nested?: boolean; childCount?: number; collapsed?: boolean; onToggle?: () => void;
+  reorderable?: boolean; canUp?: boolean; canDown?: boolean;
 }) {
   const router = useRouter();
   const editM = useModal();
@@ -466,9 +468,15 @@ function StopCard({
             </button>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
           {editable && (
             <>
+              {reorderable && (
+                <div className="flex items-center">
+                  <button disabled={!canUp} onClick={() => A.moveStop(tripId, s.id, 'up').then(() => router.refresh())} className="text-slate-500 hover:text-slate-200 disabled:opacity-25" title="Move up"><ChevronUp className="h-4 w-4" /></button>
+                  <button disabled={!canDown} onClick={() => A.moveStop(tripId, s.id, 'down').then(() => router.refresh())} className="text-slate-500 hover:text-slate-200 disabled:opacity-25" title="Move down"><ChevronDown className="h-4 w-4" /></button>
+                </div>
+              )}
               <button
                 onClick={() => A.setStopRoute(tripId, s.id, !rvIds.has(s.id), 'rv').then(() => router.refresh())}
                 className="chip" style={rvIds.has(s.id) ? { background: '#F5A62322', color: '#F5A623' } : { background: 'rgba(255,255,255,.05)', color: '#64748b' }}
@@ -600,15 +608,15 @@ function Camps({ tripId, data, editable }: { tripId: string; data: TripData; edi
           {editable && !anyGrouped && topLevel.length > 2 && (
             <p className="card p-3 text-xs text-slate-500">Everything’s at the top level right now. Tap <span className="font-semibold text-slate-300">Auto-group</span> to tuck each boondocking spot and Jeep day-trip under its nearest region base — or set each one’s base with the “Group under” picker on its card.</p>
           )}
-          {topLevel.map((base) => {
+          {topLevel.map((base, bi) => {
             const children = data.stops.filter((s) => s.groupId === base.id);
             const isCol = !!collapsed[base.id];
             return (
               <div key={base.id} className="space-y-2">
-                <StopCard s={base} {...cardProps} childCount={children.length} collapsed={isCol} onToggle={() => toggle(base.id)} />
+                <StopCard s={base} {...cardProps} childCount={children.length} collapsed={isCol} onToggle={() => toggle(base.id)} reorderable canUp={bi > 0} canDown={bi < topLevel.length - 1} />
                 {!isCol && children.length > 0 && (
                   <div className="ml-3 space-y-2 border-l-2 border-white/10 pl-3">
-                    {children.map((c) => <StopCard key={c.id} s={c} {...cardProps} nested />)}
+                    {children.map((c, ci) => <StopCard key={c.id} s={c} {...cardProps} nested reorderable canUp={ci > 0} canDown={ci < children.length - 1} />)}
                   </div>
                 )}
               </div>
