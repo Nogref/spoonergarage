@@ -1,0 +1,195 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "hassio_confirm": {
+        "title": "Spooner Garage",
+        "description": "Add your garage from the {app} App to Home Assistant? Each vehicle becomes a device with maintenance sensors, a due-date calendar, and actions for logging mileage and service."
+      },
+      "user": {
+        "title": "Connect to the Spooner Garage App",
+        "description": "Usually Home Assistant finds the App by itself. If it didn't, copy these from the Garage: Settings → Home Assistant integration → Manual setup details.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "token": "Token"
+        },
+        "data_description": {
+          "host": "The App's hostname, for example 1a2b3c4d-spooner-garage.",
+          "port": "Normally 3000.",
+          "token": "The integration token shown in the Garage's Settings."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Spooner Garage token changed",
+        "description": "The Spooner Garage App no longer accepts the saved token. Paste the current one from the Garage: Settings → Home Assistant integration → Manual setup details.",
+        "data": {
+          "token": "Token"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Spooner Garage",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "token": "Token"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Couldn't reach the Spooner Garage App. Is it running?",
+      "invalid_auth": "The App rejected that token.",
+      "unknown": "Unexpected error. Check the Home Assistant log."
+    },
+    "abort": {
+      "already_configured": "This garage is already set up.",
+      "invalid_discovery_info": "The App sent incomplete connection details.",
+      "reauth_successful": "Token updated.",
+      "reconfigure_successful": "Connection updated.",
+      "wrong_instance": "That's a different Spooner Garage than the one this entry was set up with."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "needs_attention": {
+        "name": "Needs attention"
+      }
+    },
+    "calendar": {
+      "due_dates": {
+        "name": "Due dates"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "good": "Good",
+          "soon": "Due soon",
+          "overdue": "Overdue",
+          "stored": "In storage"
+        },
+        "state_attributes": {
+          "needs_attention": { "name": "Items needing attention" },
+          "in_storage": { "name": "In storage" }
+        }
+      },
+      "odometer": {
+        "name": "Odometer",
+        "state_attributes": {
+          "estimated": { "name": "Estimated" },
+          "last_reading": { "name": "Last reading" },
+          "last_reading_at": { "name": "Last reading at" },
+          "average_miles_per_year": { "name": "Average miles per year" }
+        }
+      },
+      "next_service": {
+        "name": "Next service"
+      },
+      "next_service_date": {
+        "name": "Next service date"
+      },
+      "last_service": {
+        "name": "Last service"
+      },
+      "generator_hours": {
+        "name": "Generator hours"
+      },
+      "service_item": {
+        "name": "Service item",
+        "state": {
+          "good": "Good",
+          "soon": "Due soon",
+          "overdue": "Overdue",
+          "paused": "Paused (in storage)"
+        }
+      },
+      "registration_expires": {
+        "name": "Registration expires"
+      },
+      "insurance_expires": {
+        "name": "Insurance expires"
+      },
+      "inspection_expires": {
+        "name": "Inspection expires"
+      },
+      "document_expires": {
+        "name": "Document expires"
+      }
+    },
+    "switch": {
+      "storage_mode": {
+        "name": "Storage mode"
+      }
+    }
+  },
+  "exceptions": {
+    "unknown_vehicle": {
+      "message": "{vehicle} isn't a Spooner Garage vehicle."
+    },
+    "not_loaded": {
+      "message": "The Spooner Garage integration isn't loaded right now."
+    },
+    "not_a_service_item": {
+      "message": "{entity} isn't a Spooner Garage schedule item sensor."
+    },
+    "item_vehicle_mismatch": {
+      "message": "That schedule item belongs to a different vehicle."
+    },
+    "vehicle_required": {
+      "message": "Pick a vehicle (or a schedule item)."
+    },
+    "item_or_description": {
+      "message": "Pick a schedule item or write a description of what was done."
+    },
+    "rejected": {
+      "message": "The Garage didn't accept that: {error}"
+    },
+    "action_failed": {
+      "message": "Couldn't reach the Spooner Garage App: {error}"
+    }
+  },
+  "services": {
+    "log_odometer": {
+      "name": "Log odometer",
+      "description": "Records an odometer reading for a vehicle. Estimates and due dates update from it.",
+      "fields": {
+        "vehicle": { "name": "Vehicle", "description": "The vehicle (device)." },
+        "miles": { "name": "Miles", "description": "The odometer reading." },
+        "date": { "name": "Date", "description": "When it was read. Defaults to now." }
+      }
+    },
+    "log_service": {
+      "name": "Log service",
+      "description": "Adds a service to a vehicle's history. Picking a schedule item resets its interval, the same as in the App.",
+      "fields": {
+        "vehicle": { "name": "Vehicle", "description": "The vehicle (device). Optional if you pick a schedule item." },
+        "service_item": { "name": "Schedule item", "description": "The schedule item sensor this service completes, such as the vehicle's oil change." },
+        "description": { "name": "Description", "description": "What was done. Required if no schedule item is picked." },
+        "date": { "name": "Date", "description": "When it was done. Defaults to today." },
+        "odometer": { "name": "Odometer", "description": "Mileage at the time of service." },
+        "cost": { "name": "Cost", "description": "What it cost." },
+        "vendor": { "name": "Shop / vendor", "description": "Who did the work." }
+      }
+    },
+    "log_fuel": {
+      "name": "Log fuel",
+      "description": "Records a fill-up for a vehicle (used for MPG and cost tracking).",
+      "fields": {
+        "vehicle": { "name": "Vehicle", "description": "The vehicle (device)." },
+        "gallons": { "name": "Gallons", "description": "How much fuel went in." },
+        "total_cost": { "name": "Total cost", "description": "What the fill-up cost." },
+        "odometer": { "name": "Odometer", "description": "Mileage at the pump (needed for MPG)." },
+        "date": { "name": "Date", "description": "When. Defaults to now." }
+      }
+    },
+    "set_generator_hours": {
+      "name": "Set generator hours",
+      "description": "Updates an RV's generator hour meter (drives hour-based items like generator oil).",
+      "fields": {
+        "vehicle": { "name": "Vehicle", "description": "The RV (device)." },
+        "hours": { "name": "Hours", "description": "Current generator hour meter reading." }
+      }
+    }
+  }
+}

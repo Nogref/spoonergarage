@@ -1,15 +1,14 @@
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { createVehicle } from './actions';
 import { VehicleForm } from '@/components/vehicle-form';
-import { getCurrentUser, canSeeFleet } from '@/lib/auth';
+import { getCurrentUser, canEdit } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function NewVehicle() {
   const user = await getCurrentUser();
-  if (!canSeeFleet(user)) redirect('/trips');
+  if (!canEdit(user)) return <p className="text-slate-400">You have view-only access.</p>;
   return (
     <div className="mx-auto max-w-lg space-y-5">
       <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-slate-200">

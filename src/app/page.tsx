@@ -1,19 +1,14 @@
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 import { getFleet } from '@/lib/vehicle-data';
 import { VehicleCard } from '@/components/vehicle-card';
 import { STATE_META } from '@/components/ui';
 import { AlertTriangle, CheckCircle2, Plus } from 'lucide-react';
-import { getCurrentUser, canSeeFleet, canSeeTrips } from '@/lib/auth';
+import { getCurrentUser, canEdit } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function Dashboard() {
   const user = await getCurrentUser();
-  if (!canSeeFleet(user)) {
-    if (canSeeTrips(user)) redirect('/trips');
-    return <p className="text-slate-400">You don’t have access to any section yet. Ask an admin to grant you access.</p>;
-  }
   const fleet = await getFleet();
   const attention = fleet.filter((v) => v.state === 'overdue' || v.state === 'soon');
   const overdue = attention.filter((v) => v.state === 'overdue').length;
@@ -27,9 +22,11 @@ export default async function Dashboard() {
             {fleet.length} vehicles · {overdue > 0 ? `${overdue} need attention now` : 'everything on track'}
           </p>
         </div>
-        <Link href="/vehicles/new" className="btn-primary">
-          <Plus className="h-4 w-4" /> Add vehicle
-        </Link>
+        {canEdit(user) && (
+          <Link href="/vehicles/new" className="btn-primary">
+            <Plus className="h-4 w-4" /> Add vehicle
+          </Link>
+        )}
       </div>
 
       {/* Needs-attention strip */}

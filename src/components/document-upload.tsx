@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Upload, Camera, Paperclip, Loader2 } from 'lucide-react';
 import { Modal, useModal } from './modal';
+import { withBase } from '@/lib/base-path';
 
 const CATEGORIES: { value: string; label: string }[] = [
   { value: 'receipt', label: 'Receipt / invoice' },
@@ -20,7 +21,7 @@ async function upload(vehicleId: string, file: File, category: string, serviceLo
   fd.append('file', file);
   fd.append('category', category);
   if (serviceLogId) fd.append('serviceLogId', serviceLogId);
-  const res = await fetch(`/api/vehicles/${vehicleId}/documents`, { method: 'POST', body: fd });
+  const res = await fetch(withBase(`/api/vehicles/${vehicleId}/documents/`), { method: 'POST', body: fd });
   if (res.ok) return null;
   const j = await res.json().catch(() => ({}));
   return j.error || `Upload failed (${res.status})`;

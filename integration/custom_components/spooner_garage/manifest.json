@@ -1,0 +1,13 @@
+{
+  "domain": "spooner_garage",
+  "name": "Spooner Garage",
+  "codeowners": ["@Nogref"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/Nogref/spoonergarage",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/Nogref/spoonergarage/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}

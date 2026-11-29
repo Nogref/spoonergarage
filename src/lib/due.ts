@@ -1,11 +1,14 @@
 import { addMonths, differenceInCalendarDays } from 'date-fns';
+import { getOptions } from './options';
 
 export type DueState = 'good' | 'soon' | 'overdue';
 export type VehicleState = 'good' | 'soon' | 'overdue' | 'stored';
 
-const GLOBAL_SOON_MILES = Number(process.env.REMINDER_SOON_MILES ?? 500);
-const GLOBAL_SOON_DAYS = Number(process.env.REMINDER_SOON_DAYS ?? 30);
-const GLOBAL_SOON_HOURS = Number(process.env.REMINDER_SOON_HOURS ?? 25);
+// Default "due soon" windows come from the App's Configuration tab (per-item overrides win).
+function soonDefaults() {
+  const o = getOptions();
+  return { miles: o.soon_miles, days: o.soon_days, hours: o.soon_hours };
+}
 
 export interface OdoLike {
   miles: number;
@@ -73,9 +76,10 @@ export function itemStatus(
   now = new Date(),
   currentHours: number | null = null,
 ): ItemStatus {
-  const soonMiles = item.soonMiles ?? GLOBAL_SOON_MILES;
-  const soonDays = item.soonDays ?? GLOBAL_SOON_DAYS;
-  const soonHours = item.soonHours ?? GLOBAL_SOON_HOURS;
+  const defaults = soonDefaults();
+  const soonMiles = item.soonMiles ?? defaults.miles;
+  const soonDays = item.soonDays ?? defaults.days;
+  const soonHours = item.soonHours ?? defaults.hours;
 
   let milesLeft: number | null = null;
   let nextDueMiles: number | null = null;

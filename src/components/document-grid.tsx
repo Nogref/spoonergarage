@@ -3,6 +3,7 @@
 import { FileText, ImageIcon, Trash2 } from 'lucide-react';
 import { deleteDocument } from '@/app/vehicles/[id]/actions';
 import { CATEGORY_LABELS } from '@/lib/doc-constants';
+import { withBase } from '@/lib/base-path';
 
 type Doc = {
   id: string;
@@ -40,7 +41,7 @@ export function DocumentGrid({ vehicleId, docs, canEdit }: { vehicleId: string; 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {groups.get(cat)!.map((d) => {
               const isImg = d.mime.startsWith('image/');
-              const href = `/uploads/${d.storedPath}`;
+              const href = withBase(`/uploads/${d.storedPath}`);
               return (
                 <div key={d.id} className="group relative overflow-hidden rounded-xl border border-white/5 bg-ink-900">
                   <a href={href} target="_blank" rel="noreferrer" className="block">

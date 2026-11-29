@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Sparkles, Loader2 } from 'lucide-react';
+import { withBase } from '@/lib/base-path';
 
 type Initial = {
   name?: string | null;
@@ -57,7 +58,7 @@ export function VehicleForm({
     setDecoding(true);
     setMsg(null);
     try {
-      const res = await fetch(`/api/decode-vin?vin=${encodeURIComponent(v.vin.trim())}`);
+      const res = await fetch(withBase(`/api/decode-vin/?vin=${encodeURIComponent(v.vin.trim())}`));
       const d = await res.json();
       if (d.error) {
         setMsg({ kind: 'err', text: d.error });

@@ -45,7 +45,7 @@ export async function GET() {
 
   // A tiny manifest
   archive.append(
-    JSON.stringify({ app: 'The Spooner Garage', exportedBy: user!.email, note: 'Restore by placing database/spooner.db and uploads/ back into their mounted folders.' }, null, 2),
+    JSON.stringify({ app: 'The Spooner Garage', exportedBy: user!.name, note: 'Restore from the Garage: Settings → Backup & import → Import backup.' }, null, 2),
     { name: 'backup-info.json' },
   );
 

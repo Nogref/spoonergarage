@@ -1,0 +1,50 @@
+name: Spooner Garage
+version: "1.0.0"
+slug: spooner_garage
+description: Maintenance schedules, service logs, documents & reminders for the family vehicles
+url: https://github.com/Nogref/spoonergarage
+arch:
+  - amd64
+image: ghcr.io/nogref/spoonergarage-app-{arch}
+startup: application
+boot: auto
+watchdog: tcp://[HOST]:[PORT:3000]
+
+# The UI lives in the Home Assistant sidebar (ingress), for every HA user.
+ingress: true
+ingress_port: 3000
+panel_icon: mdi:car-wrench
+panel_title: Garage
+panel_admin: false
+
+# Notifications + discovery of the companion integration.
+homeassistant_api: true
+hassio_api: true
+hassio_role: default
+discovery:
+  - spooner_garage
+
+# /homeassistant: to install the companion integration into custom_components.
+# /config (this App's own folder): drop an import.zip here to import a backup.
+map:
+  - type: homeassistant_config
+    read_only: false
+  - type: addon_config
+    read_only: false
+
+backup: hot
+
+options:
+  reminder_time: "09:00"
+  soon_miles: 500
+  soon_days: 30
+  soon_hours: 25
+  persistent_notifications: true
+  install_integration: true
+schema:
+  reminder_time: match(^([01]?[0-9]|2[0-3]):[0-5][0-9]$)
+  soon_miles: int(0,)
+  soon_days: int(0,)
+  soon_hours: int(0,)
+  persistent_notifications: bool
+  install_integration: bool

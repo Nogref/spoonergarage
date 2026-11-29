@@ -1,7 +1,8 @@
 /**
  * Manual / cron-driven reminder sweep.
  * Usage:  npm run reminders   (or  tsx scripts/reminders.ts)
- * Sends email (SMTP) + ntfy push for any newly due/overdue items, de-duplicated.
+ * Sends Home Assistant notifications for any newly due/overdue items, de-duplicated.
+ * (Inside the App this runs automatically every day; see src/lib/scheduler.ts.)
  */
 import { runReminderSweep } from '../src/lib/reminders';
 import { prisma } from '../src/lib/prisma';

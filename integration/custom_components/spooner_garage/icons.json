@@ -1,0 +1,86 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "needs_attention": {
+        "default": "mdi:car-wrench",
+        "state": {
+          "off": "mdi:car-check"
+        }
+      }
+    },
+    "calendar": {
+      "due_dates": {
+        "default": "mdi:calendar-clock"
+      }
+    },
+    "sensor": {
+      "status": {
+        "default": "mdi:car-info",
+        "state": {
+          "good": "mdi:car-check",
+          "soon": "mdi:car-clock",
+          "overdue": "mdi:car-wrench",
+          "stored": "mdi:garage-variant"
+        }
+      },
+      "odometer": {
+        "default": "mdi:counter"
+      },
+      "next_service": {
+        "default": "mdi:wrench-clock"
+      },
+      "next_service_date": {
+        "default": "mdi:calendar-start"
+      },
+      "last_service": {
+        "default": "mdi:history"
+      },
+      "generator_hours": {
+        "default": "mdi:engine"
+      },
+      "service_item": {
+        "default": "mdi:wrench",
+        "state": {
+          "good": "mdi:check-circle-outline",
+          "soon": "mdi:clock-alert-outline",
+          "overdue": "mdi:alert-circle-outline",
+          "paused": "mdi:pause-circle-outline"
+        }
+      },
+      "registration_expires": {
+        "default": "mdi:card-account-details-outline"
+      },
+      "insurance_expires": {
+        "default": "mdi:shield-car"
+      },
+      "inspection_expires": {
+        "default": "mdi:clipboard-check-outline"
+      },
+      "document_expires": {
+        "default": "mdi:file-clock-outline"
+      }
+    },
+    "switch": {
+      "storage_mode": {
+        "default": "mdi:garage-variant",
+        "state": {
+          "off": "mdi:garage-open-variant"
+        }
+      }
+    }
+  },
+  "services": {
+    "log_odometer": {
+      "service": "mdi:counter"
+    },
+    "log_service": {
+      "service": "mdi:wrench"
+    },
+    "log_fuel": {
+      "service": "mdi:gas-station"
+    },
+    "set_generator_hours": {
+      "service": "mdi:engine"
+    }
+  }
+}

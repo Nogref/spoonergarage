@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Camera, Loader2 } from 'lucide-react';
+import { withBase } from '@/lib/base-path';
 
 export function VehiclePhotoButton({ vehicleId, hasPhoto }: { vehicleId: string; hasPhoto: boolean }) {
   const router = useRouter();
@@ -14,7 +15,7 @@ export function VehiclePhotoButton({ vehicleId, hasPhoto }: { vehicleId: string;
     setBusy(true);
     const fd = new FormData();
     fd.append('file', files[0]);
-    const res = await fetch(`/api/vehicles/${vehicleId}/photo`, { method: 'POST', body: fd });
+    const res = await fetch(withBase(`/api/vehicles/${vehicleId}/photo/`), { method: 'POST', body: fd });
     setBusy(false);
     if (res.ok) router.refresh();
     else {

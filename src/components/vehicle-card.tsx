@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { fmtMiles, vehicleSubtitle } from '@/lib/utils';
 import { StatusPill, STATE_META, ProgressRing } from './ui';
 import type { FleetVehicle } from '@/lib/vehicle-data';
+import { withBase } from '@/lib/base-path';
 
 export function VehicleCard({ v }: { v: FleetVehicle }) {
   const m = STATE_META[v.state];
@@ -23,7 +24,7 @@ export function VehicleCard({ v }: { v: FleetVehicle }) {
         {v.photoUrl ? (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={v.photoUrl} alt={v.name} className="absolute inset-0 h-full w-full object-cover" />
+            <img src={withBase(v.photoUrl)} alt={v.name} className="absolute inset-0 h-full w-full object-cover" />
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
           </>
         ) : (

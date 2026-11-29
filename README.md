@@ -1,113 +1,111 @@
 # The Spooner Garage
 
-A clean, self-hosted maintenance hub for the Spooner family fleet. It tracks oil changes and full service schedules (**whichever comes first** — miles *or* time), estimates mileage between manual readings, handles **storage mode** for the RV and classic, keeps service documents per vehicle, and sends **email + ntfy push reminders**. Auth is via **Pocket ID (OIDC)**. Designed to run as a **single Docker container** on Unraid behind nginx.
+Maintenance schedules, service logs, documents and reminders for the Spooner family
+vehicles, running as a **Home Assistant App** with a **Garage** sidebar panel. Each
+vehicle also shows up as a Home Assistant device, through a companion integration.
 
-Built with Next.js 14 (App Router, TypeScript), Tailwind CSS, Prisma + SQLite.
+- Oil and full service schedules, **whichever comes first** (miles, months or generator hours)
+- Mileage estimation between readings, plus **storage mode** with prep and wake-up checklists
+- Service history, receipts and documents, fuel and cost tracking, registration, insurance and inspection expiry, NHTSA recall lookup, VIN decode
+- Sign-in with Home Assistant accounts (HA admins are Garage admins)
+- Daily reminders to each person's phone (Companion app), the HA notification panel, and a `spooner_garage_reminder` event
+- Companion integration: per-vehicle sensors, a sensor per schedule item, expiry dates, a needs-attention flag, a storage-mode switch, a due-dates calendar, and actions (`log_odometer`, `log_service`, `log_fuel`, `set_generator_hours`)
 
----
-
-## Features
-
-- **Fleet dashboard** — traffic-light status (good / due soon / overdue / in storage) on every vehicle, plus a "needs attention" strip that surfaces exactly what to act on first.
-- **Oil & full maintenance schedules** — per-vehicle service items with mileage and/or time intervals; due when *either* threshold is hit.
-- **Mileage with estimation** — enter the odometer occasionally; the app projects current mileage from an average-miles/year rate and snaps to truth on each real reading. Storage pauses estimation.
-- **Storage mode** — pauses mileage reminders, shows a prep and wake-up checklist, and keeps date-based safety items (like generator oil) live.
-- **Service history & documents** — log services with cost/vendor; attach receipts (upload UI is the next milestone — see Roadmap).
-- **Reminders** — a daily sweep emails (SMTP) and pushes (ntfy) any newly due/overdue items, de-duplicated so it doesn't nag every day.
-- **Roles** — Admin / Family / Viewer, mapped from Pocket ID identities.
+Built with Next.js 14, Tailwind and Prisma + SQLite for the App, and Python for the integration.
 
 ---
 
-## Quick start (local development)
+## Install in Home Assistant
 
-```bash
-npm install
-cp .env.example .env        # defaults run in "dev" auth mode (auto admin login)
-npm run db:push             # create the SQLite schema
-npm run db:seed             # optional: load the six starter vehicles
-npm run dev                 # http://localhost:3000
+This repository is private, so Home Assistant needs a token to read it, and the
+App's container image has to be public.
+
+1. **Publish the image (one time).** Pushing to `main` runs the *Spooner Garage
+   App* workflow, which builds `ghcr.io/nogref/spoonergarage-app-amd64`. On GitHub,
+   go to your profile → **Packages** → `spoonergarage-app-amd64` → **Package
+   settings** → **Change visibility** → **Public**. The image only contains app
+   code, no data.
+2. **Create a read-only token.** Make a fine-grained personal access token limited
+   to `Nogref/spoonergarage`, with *Contents: Read-only*.
+3. **Add the repository.** In Home Assistant, go to **Settings → Apps → Install app
+   → ⋮ → Repositories** and add:
+   `https://Nogref:<TOKEN>@github.com/Nogref/spoonergarage`
+4. **Install** *Spooner Garage*, start it, and turn on **Show in sidebar**.
+5. Follow the App's **Documentation** tab ([`spooner_garage/DOCS.md`](spooner_garage/DOCS.md)):
+   import your old backup, restart HA, add the discovered integration, and pick your phone.
+
+When the old Unraid container isn't needed anymore, stop it and delete the Pocket ID
+client you made for it.
+
+### Updating
+
+Bump the version in **all three** places: `spooner_garage/config.yaml`,
+`integration/custom_components/spooner_garage/manifest.json` and `package.json`.
+CI fails if they don't match. Add a line to `spooner_garage/CHANGELOG.md`, then
+push to `main`. Once the image is built, Home Assistant offers the update. If the
+integration changed, the App updates it and asks you to restart HA.
+
+---
+
+## How it fits together
+
+```
+Home Assistant
+ ├─ Sidebar "Garage" ──ingress──▶ Spooner Garage App (this repo, Docker)
+ │                                 ├─ server.js   ingress path + trust boundary
+ │                                 ├─ Next.js UI  (src/app)
+ │                                 ├─ /api/ha/v1  token API for the integration
+ │                                 ├─ daily reminder sweep ──▶ notify.* / persistent_notification / event
+ │                                 └─ /data       SQLite + uploads (in HA backups)
+ └─ custom_components/spooner_garage  ◀── installed by the App, polls /api/ha/v1
 ```
 
-In **dev** auth mode (`AUTH_MODE=dev`) you're logged in automatically as an admin so you can click around without setting up Pocket ID.
-
----
-
-## Running with Docker
-
-```bash
-docker compose up -d --build
-```
-
-This builds the image, creates the SQLite database on the `./data` volume, stores uploads on `./uploads`, starts the web server, and runs the daily reminder sweep in the background. Edit the environment block in `docker-compose.yml` first (at minimum `APP_URL`, `AUTH_*`, and your reminder settings).
-
-### Unraid
-
-Use the template at `docs/unraid-template.xml` (point `Repository` at wherever you publish the image, e.g. GHCR). It exposes the port, the two appdata volume mappings (`/data`, `/uploads`), and all environment variables with friendly labels. Put nginx (or Nginx Proxy Manager / SWAG) in front for TLS — a sample server block is in `docs/nginx.conf`.
-
----
-
-## Pocket ID (production auth)
-
-1. In Pocket ID, create an **OIDC client** for the app.
-2. Set its **redirect URI** to `https://YOUR-APP-URL/api/auth/callback`.
-3. Copy the client ID/secret into the container env and set:
-   - `AUTH_MODE=oidc`
-   - `OIDC_ISSUER=https://your-pocket-id`  (the app auto-discovers `/.well-known/openid-configuration`)
-   - `OIDC_CLIENT_ID=…`, `OIDC_CLIENT_SECRET=…`
-   - `AUTH_SECRET=<long random string>`
-4. The **first** person to sign in becomes an Admin; everyone after is added as Family. Roles are visible under Settings.
-
----
-
-## Reminders
-
-The daily sweep runs inside the container (once ~20s after start, then every 24h) and also on demand:
-
-```bash
-npm run reminders           # dev
-node dist/reminders.cjs     # inside the container/image
-```
-
-Configure email and/or push:
-
-- **Email:** `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `REMINDER_EMAILS` (comma-separated).
-- **ntfy:** `NTFY_URL`, `NTFY_TOPIC`, and `NTFY_TOKEN` if your server requires auth. Overdue items push at high priority.
-
-Reminder windows default to 500 miles / 30 days before due (`REMINDER_SOON_MILES`, `REMINDER_SOON_DAYS`) and can be overridden per service item in the data model.
-
----
-
-## How "due" is calculated
-
-For each service item the app computes miles-left (`lastDoneMiles + intervalMiles − currentMiles`) and days-left (`lastDoneDate + intervalMonths − today`). It flags **overdue** if either is past due and **due soon** if either is within its window — whichever is worse wins, and the app tells you which one drove it. In storage, the mileage branch is ignored and mileage estimation is paused; date-based items still apply. Logging a service resets that item's clock and clears its sent-reminder record.
-
----
+- **Ingress.** HA serves the panel from `/api/hassio_ingress/<token>/`. The image is
+  built with a placeholder `basePath`, and `server.js` swaps in the real ingress
+  path at start-up (from the Supervisor), then prefixes each request with it.
+  `trailingSlash` is on because HA's ingress route needs the slash after the token.
+  For raw URLs (`fetch`, `<img>`, `<a>`), use `withBase()` from `src/lib/base-path.ts`.
+  `<Link>`, `redirect()` and the router already handle the base path.
+- **Who's signed in.** The Supervisor adds `X-Remote-User-*` headers to ingress
+  requests. `server.js` strips them from anything not coming from the Supervisor
+  (172.30.32.2) and refuses the UI to everyone else. `src/lib/auth.ts` maps HA
+  users to Garage users. Accounts imported from the old app are linked by name on
+  first sign-in.
+- **Integration.** On start, the App copies `integration/custom_components/spooner_garage`
+  into HA's `/config` when it changed, and announces itself via Supervisor
+  discovery (host, port, token). The integration's config flow picks that up.
 
 ## Project layout
 
 ```
-prisma/schema.prisma      data model (SQLite)
-prisma/seed.ts            six starter vehicles + template schedules
-src/lib/due.ts            estimation + "whichever comes first" logic
-src/lib/reminders.ts      reminder sweep (email + ntfy), deduped
-src/lib/auth.ts           session + roles (dev login / Pocket ID)
-src/lib/oidc.ts           Pocket ID OIDC client (no extra deps)
-src/app/                  dashboard, vehicle pages, auth routes, settings
-src/components/           UI (status pills, rings, cards, modals)
-scripts/reminders.ts      CLI entry for the sweep
-Dockerfile, docker-compose.yml, docs/  deployment
+spooner_garage/            Home Assistant App definition (config.yaml, DOCS, icons, translations)
+repository.yaml            makes this repo an App repository
+integration/               companion integration (custom_components/spooner_garage) + pytest suite
+server.js                  production server (ingress + trust boundary)
+docker-entrypoint.sh       backup import, schema update, start
+prisma/schema.prisma       data model (SQLite)
+src/lib/due.ts             estimation + "whichever comes first" logic
+src/lib/reminders.ts       reminder sweep → Home Assistant notifications
+src/lib/ha.ts              Supervisor / Home Assistant API client
+src/lib/ha-state.ts        JSON snapshot served to the integration
+src/lib/mutations.ts       shared writes (UI server actions + integration API)
+src/app/                   UI pages, server actions, API routes
 ```
 
----
+## Local development
 
-## Roadmap (next milestones)
+```bash
+cp .env.example .env     # AUTH_MODE=dev signs you in as a local admin
+npm install
+npm run db:push
+npm run db:seed          # six demo vehicles
+npm run dev              # http://localhost:3000
+```
 
-1. **Document uploads** — attach-to-service, per-vehicle library with categories, and phone photo capture (data model and display are already in place).
-2. Registration / insurance / inspection expiry tracking UI (model + reminders already wired).
-3. Tires (age + rotation) and costs/fuel summaries UI.
-4. Per-user reminder preferences and role management screens.
-5. Editable service schedules in the UI (currently seeded/templated).
+Integration tests:
 
----
-
-*Working title "The Spooner Garage" — change it in `src/components/top-bar.tsx` and `src/app/layout.tsx`.*
+```bash
+cd integration
+pip install -r requirements_test.txt
+pytest
+```

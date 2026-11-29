@@ -1,7 +1,8 @@
 import { differenceInCalendarDays } from 'date-fns';
-import nodemailer from 'nodemailer';
 import { prisma } from './prisma';
 import { estimateMiles, itemStatus, humanDue } from './due';
+import { callService, fireEvent, getPanelPath, persistentNotification, underSupervisor } from './ha';
+import { getOptions } from './options';
 
 export type Notice = {
   vehicle: string;
@@ -109,36 +110,69 @@ async function recordSent(notices: Notice[]) {
   }
 }
 
-async function sendEmail(subject: string, text: string) {
-  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, REMINDER_EMAILS } = process.env;
-  if (!SMTP_HOST) return;
-  // Recipients = explicit REMINDER_EMAILS + any family member who opted into email.
-  const envEmails = (REMINDER_EMAILS || '').split(',').map((s) => s.trim()).filter(Boolean);
-  const users = await prisma.user.findMany({ where: { wantsEmail: true }, select: { email: true } });
-  const userEmails = users.map((u) => u.email).filter((e) => e && /@/.test(e) && !e.endsWith('@spooner.local') && !e.endsWith('@pocket-id'));
-  const recipients = Array.from(new Set([...envEmails, ...userEmails]));
-  if (recipients.length === 0) return;
-  const transport = nodemailer.createTransport({
-    host: SMTP_HOST,
-    port: Number(SMTP_PORT || 587),
-    secure: Number(SMTP_PORT) === 465,
-    auth: SMTP_USER ? { user: SMTP_USER, pass: SMTP_PASS } : undefined,
+export const REMINDER_EVENT = 'spooner_garage_reminder';
+const PERSISTENT_ID = 'spooner_garage_reminders';
+
+/**
+ * Push one notification to a Home Assistant notify action (usually a phone from the
+ * Companion app). `data` covers both iOS and Android: tap opens the Garage panel,
+ * repeat pushes replace each other, overdue items break through Focus/DND politely.
+ */
+export async function pushToNotifyService(service: string, title: string, message: string, urgent: boolean): Promise<boolean> {
+  const panel = await getPanelPath();
+  return callService('notify', service, {
+    title,
+    message,
+    data: {
+      url: panel, // iOS
+      clickAction: panel, // Android
+      tag: 'spooner-garage',
+      group: 'spooner-garage',
+      channel: 'Spooner Garage',
+      priority: urgent ? 'high' : 'normal',
+      ttl: urgent ? 0 : undefined,
+      push: { 'interruption-level': urgent ? 'time-sensitive' : 'active' },
+    },
   });
-  await transport.sendMail({ from: SMTP_FROM || SMTP_USER, to: recipients.join(', '), subject, text });
 }
 
-async function sendPush(title: string, message: string, high: boolean) {
-  const { NTFY_URL, NTFY_TOPIC, NTFY_TOKEN } = process.env;
-  if (!NTFY_URL || !NTFY_TOPIC) return;
-  const headers: Record<string, string> = { Title: title, Priority: high ? 'high' : 'default', Tags: 'wrench' };
-  if (NTFY_TOKEN) headers.Authorization = `Bearer ${NTFY_TOKEN}`;
-  await fetch(`${NTFY_URL.replace(/\/$/, '')}/${NTFY_TOPIC}`, { method: 'POST', headers, body: message });
+async function deliver(title: string, message: string, urgent: boolean, fresh: Notice[]): Promise<{ delivered: number; channels: number }> {
+  let channels = 0;
+  let delivered = 0;
+
+  // 1) Each family member's chosen phone/notify target.
+  const users = await prisma.user.findMany({ where: { wantsPush: true, notifyService: { not: null } } });
+  const targets = Array.from(new Set(users.map((u) => u.notifyService!).filter(Boolean)));
+  for (const svc of targets) {
+    channels++;
+    if (await pushToNotifyService(svc, title, message, urgent)) delivered++;
+  }
+
+  // 2) Home Assistant's own notification panel (bell icon).
+  if (getOptions().persistent_notifications) {
+    channels++;
+    const body = `${message}\n\n[Open Spooner Garage](${await getPanelPath()})`;
+    if (await persistentNotification(PERSISTENT_ID, title, body)) delivered++;
+  }
+
+  // 3) An event for automations: trigger on "spooner_garage_reminder".
+  channels++;
+  const eventOk = await fireEvent(REMINDER_EVENT, {
+    overdue: fresh.filter((n) => n.state === 'overdue').length,
+    soon: fresh.filter((n) => n.state === 'soon').length,
+    title,
+    message,
+    items: fresh.map((n) => ({ vehicle: n.vehicle, vehicle_id: n.vehicleId, title: n.title, detail: n.detail, state: n.state })),
+  });
+  if (eventOk) delivered++;
+
+  return { delivered, channels };
 }
 
-export async function runReminderSweep(): Promise<{ active: number; sent: number }> {
+export async function runReminderSweep(): Promise<{ active: number; sent: number; delivered: number }> {
   const all = await collectNotices();
   const fresh = await filterNew(all);
-  if (fresh.length === 0) return { active: all.length, sent: 0 };
+  if (fresh.length === 0) return { active: all.length, sent: 0, delivered: 0 };
 
   const overdue = fresh.filter((n) => n.state === 'overdue');
   const soon = fresh.filter((n) => n.state === 'soon');
@@ -146,11 +180,14 @@ export async function runReminderSweep(): Promise<{ active: number; sent: number
     ...overdue.map((n) => `🔴 ${n.vehicle} — ${n.title} (${n.detail})`),
     ...soon.map((n) => `🟡 ${n.vehicle} — ${n.title} (${n.detail})`),
   ];
-  const subject = `Spooner Garage: ${overdue.length ? `${overdue.length} overdue` : `${soon.length} due soon`}`;
-  const body = `The Spooner Garage maintenance update:\n\n${lines.join('\n')}\n\nOpen the app to log service or update mileage.`;
+  const title = `Spooner Garage: ${
+    overdue.length ? `${overdue.length} overdue${soon.length ? `, ${soon.length} due soon` : ''}` : `${soon.length} due soon`
+  }`;
+  const message = lines.join('\n');
 
-  await sendEmail(subject, body);
-  await sendPush(subject, lines.join('\n'), overdue.length > 0);
-  await recordSent(fresh);
-  return { active: all.length, sent: fresh.length };
+  const { delivered } = await deliver(title, message, overdue.length > 0, fresh);
+  // Only mark these as sent if Home Assistant actually got them; otherwise try again next sweep.
+  if (delivered > 0 || !underSupervisor()) await recordSent(fresh);
+  if (!underSupervisor()) console.log(`[spooner-garage] (not in Home Assistant) would notify:\n${title}\n${message}`);
+  return { active: all.length, sent: fresh.length, delivered };
 }

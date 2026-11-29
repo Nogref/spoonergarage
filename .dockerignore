@@ -6,6 +6,11 @@ dist
 .env.local
 prisma/dev.db
 prisma/dev.db-journal
-public/uploads/*
 *.log
 npm-debug.log*
+.next-template
+**/__pycache__
+**/*.pyc
+.pytest_cache
+integration/tests
+spooner_garage
