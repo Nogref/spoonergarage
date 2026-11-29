@@ -1,6 +1,5 @@
 import { PrismaClient } from '@prisma/client';
 import { subDays, subMonths } from 'date-fns';
-import { CO_UT_AZ_TRIP } from '../src/lib/trip-seed';
 
 const prisma = new PrismaClient();
 const now = new Date();
@@ -103,7 +102,7 @@ async function addVehicle(v: {
 }
 
 async function main() {
-  // Clean slate (dev seed)
+  // Clean slate (local development only — the Home Assistant App never seeds)
   await prisma.reminder.deleteMany();
   await prisma.document.deleteMany();
   await prisma.serviceLog.deleteMany();
@@ -188,25 +187,8 @@ async function main() {
     ],
   });
 
-  // ---- Trip: import the CO/UT/AZ loop, linked to the RV + Jeep ----
-  await prisma.trip.deleteMany();
-  const rv = await prisma.vehicle.findFirst({ where: { name: 'Winnebago Sunstar' } });
-  const jeep = await prisma.vehicle.findFirst({ where: { name: 'Wrangler' } });
-  await prisma.trip.create({
-    data: {
-      name: 'Colorado / Utah / Arizona Loop',
-      subtitle: 'Boondocking loop · Sunstar 30T + Wrangler',
-      status: 'planning',
-      startText: '~Aug 18, 2026',
-      durationText: '~2 months',
-      vehicleIds: JSON.stringify([rv?.id, jeep?.id].filter(Boolean)),
-      data: JSON.stringify(CO_UT_AZ_TRIP),
-      sortOrder: 1,
-    },
-  });
-
   const count = await prisma.vehicle.count();
-  console.log(`Seeded ${count} vehicles + 1 trip.`);
+  console.log(`Seeded ${count} vehicles.`);
 }
 
 main()

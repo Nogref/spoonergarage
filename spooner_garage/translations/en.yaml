@@ -1,0 +1,25 @@
+configuration:
+  reminder_time:
+    name: Daily reminder time
+    description: >-
+      When the Garage checks for anything due and sends reminders (24-hour clock,
+      Home Assistant's time zone). If the App was off at that time, it catches up when it starts.
+  soon_miles:
+    name: "\"Due soon\" window: miles"
+    description: How many miles before an item is due it turns yellow and you get a heads-up.
+  soon_days:
+    name: "\"Due soon\" window: days"
+    description: How many days before a date-based item (or registration/insurance) is due you get a heads-up.
+  soon_hours:
+    name: "\"Due soon\" window: generator hours"
+    description: How many run-hours before an hour-based item (generator oil, etc.) is due you get a heads-up.
+  persistent_notifications:
+    name: Also post reminders to Home Assistant's notification panel
+    description: >-
+      Adds the reminder to the bell icon in Home Assistant, in addition to each person's phone
+      (chosen in the Garage's Settings).
+  install_integration:
+    name: Install and update the companion integration
+    description: >-
+      Keeps /config/custom_components/spooner_garage in sync with this App so your vehicles
+      show up as Home Assistant devices. Turn off only if you manage that folder yourself.

@@ -1,21 +1,15 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { TopBar } from '@/components/top-bar';
-import { SwRegister } from '@/components/sw-register';
+import { getCurrentUser } from '@/lib/auth';
+import { withBase } from '@/lib/base-path';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'The Spooner Garage',
   description: 'Fleet maintenance, logs & reminders for the Spooner family vehicles.',
-  manifest: '/manifest.webmanifest',
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: 'black-translucent',
-    title: 'Spooner Garage',
-  },
-  icons: {
-    icon: '/icon-192.png',
-    apple: '/apple-touch-icon.png',
-  },
+  icons: { icon: withBase('/icon-192.png') },
 };
 
 export const viewport: Viewport = {
@@ -25,13 +19,25 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const user = await getCurrentUser();
   return (
     <html lang="en" className="dark">
       <body>
-        <SwRegister />
         <TopBar />
-        <main className="app-main mx-auto max-w-6xl pt-6">{children}</main>
+        <main className="app-main mx-auto max-w-6xl pt-6">
+          {user ? (
+            children
+          ) : (
+            <div className="card mx-auto max-w-md p-6 text-center">
+              <h1 className="text-lg font-bold text-white">Open the Garage from Home Assistant</h1>
+              <p className="mt-2 text-sm text-slate-400">
+                Spooner Garage signs you in with your Home Assistant account. Open it from the <b>Garage</b> item in
+                the Home Assistant sidebar (or the Companion app).
+              </p>
+            </div>
+          )}
+        </main>
       </body>
     </html>
   );

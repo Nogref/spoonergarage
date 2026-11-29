@@ -4,7 +4,7 @@
 
 :root { color-scheme: dark; }
 
-/* Respect iOS safe areas (notch / home indicator) in the installed PWA */
+/* Respect iOS safe areas (notch / home indicator), e.g. in the Companion app */
 .app-topbar {
   padding-top: calc(env(safe-area-inset-top) + 0.75rem);
   padding-left: max(1rem, env(safe-area-inset-left));

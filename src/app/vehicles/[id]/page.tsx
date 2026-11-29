@@ -15,8 +15,8 @@ import { RvSystems } from '@/components/rv-systems';
 import { RecallCheck } from '@/components/recall-check';
 import { FuelCosts } from '@/components/fuel-costs';
 import { getVehicleCosts } from '@/lib/costs';
-import { getCurrentUser, canEdit as canEditUser, canSeeFleet } from '@/lib/auth';
-import { redirect } from 'next/navigation';
+import { getCurrentUser, canEdit as canEditUser } from '@/lib/auth';
+import { withBase } from '@/lib/base-path';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +27,6 @@ export default async function VehiclePage({ params }: { params: { id: string } }
   const stored = vehicle.status === 'in_storage';
   const itemChoices = vehicle.serviceItems.map((i) => ({ id: i.id, type: i.type }));
   const user = await getCurrentUser();
-  if (!canSeeFleet(user)) redirect('/trips');
   const editable = canEditUser(user);
   const costs = await getVehicleCosts(vehicle.id);
   const complianceRows = compliance.map((c) => ({
@@ -54,7 +53,7 @@ export default async function VehiclePage({ params }: { params: { id: string } }
           {vehicle.photoUrl && (
             <>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={vehicle.photoUrl} alt={vehicle.name} className="absolute inset-0 h-full w-full object-cover" />
+              <img src={withBase(vehicle.photoUrl)} alt={vehicle.name} className="absolute inset-0 h-full w-full object-cover" />
               <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-black/10" />
             </>
           )}
@@ -182,7 +181,7 @@ export default async function VehiclePage({ params }: { params: { id: string } }
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                   {log.documents.map((d) => (
-                    <a key={d.id} href={`/uploads/${d.storedPath}`} target="_blank" rel="noreferrer"
+                    <a key={d.id} href={withBase(`/uploads/${d.storedPath}`)} target="_blank" rel="noreferrer"
                       className="inline-flex items-center gap-1 text-xs text-amber hover:underline">
                       <FileText className="h-3.5 w-3.5" /> {d.filename}
                     </a>

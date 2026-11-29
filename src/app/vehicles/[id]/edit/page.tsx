@@ -1,8 +1,8 @@
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { prisma } from '@/lib/prisma';
-import { getCurrentUser, canSeeFleet, canEdit } from '@/lib/auth';
+import { getCurrentUser, canEdit } from '@/lib/auth';
 import { updateVehicle } from '../actions';
 import { VehicleForm } from '@/components/vehicle-form';
 import { DeleteVehicleButton } from '@/components/delete-vehicle';
@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function EditVehicle({ params }: { params: { id: string } }) {
   const user = await getCurrentUser();
-  if (!canSeeFleet(user)) redirect('/trips');
+  if (!canEdit(user)) return <p className="text-slate-400">You have view-only access.</p>;
   const v = await prisma.vehicle.findUnique({ where: { id: params.id } });
   if (!v) notFound();
   const action = updateVehicle.bind(null, v.id);

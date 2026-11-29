@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ShieldAlert, Loader2, CheckCircle2, AlertOctagon } from 'lucide-react';
+import { withBase } from '@/lib/base-path';
 
 type Recall = {
   campaign: string;
@@ -23,7 +24,7 @@ export function RecallCheck({ vehicleId }: { vehicleId: string }) {
     setState('loading');
     setError(null);
     try {
-      const res = await fetch(`/api/vehicles/${vehicleId}/recalls`);
+      const res = await fetch(withBase(`/api/vehicles/${vehicleId}/recalls/`));
       const d = await res.json();
       if (d.error) setError(d.error);
       setRecalls(d.recalls || []);

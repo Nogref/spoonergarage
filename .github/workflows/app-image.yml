@@ -1,0 +1,76 @@
+name: Spooner Garage App
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/nogref/spoonergarage-app-amd64
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versions match (App, integration, package.json)
+        run: |
+          app=$(sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' spooner_garage/config.yaml)
+          integ=$(python3 -c "import json;print(json.load(open('integration/custom_components/spooner_garage/manifest.json'))['version'])")
+          pkg=$(node -p "require('./package.json').version")
+          echo "app=$app integration=$integ package=$pkg"
+          test "$app" = "$integ" && test "$app" = "$pkg"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Integration tests
+        working-directory: integration
+        run: |
+          pip install -r requirements_test.txt
+          pytest -q
+
+  image:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read App version
+        id: version
+        run: echo "version=$(sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' spooner_garage/config.yaml)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          build-args: BUILD_VERSION=${{ steps.version.outputs.version }}
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
